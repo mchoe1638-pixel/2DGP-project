@@ -1,4 +1,4 @@
-"""스테이지 데이터의 장애물·행인·승강장 기둥과 벤치 목록을 월드에 세울 오브젝트로 만든다.
+"""스테이지 데이터의 장애물·행인·승강장 기둥과 벤치·아이템·개찰구 목록을 월드에 세울 오브젝트로 만든다.
 
 오브젝트를 월드에 넣고 충돌 쌍에 등록하는 일은 부르는 쪽(play_mode)이 한다.
 """
@@ -6,6 +6,8 @@
 from collections.abc import Sequence
 
 import crowd
+import gate
+import item
 import obstacle
 import pedestrian
 import prop
@@ -14,13 +16,19 @@ import stage_data
 from game_object import GameObject
 from player import Player
 from resource import SpriteLookup
-from stage import ObstacleSpec, Stage
+from stage import ItemSpec, ObstacleSpec, Stage
 
 # 홀로 서는 장애물: 종류 이름 → 클래스
 _SINGLES: dict[str, type[obstacle.Npc]] = {
     stage_data.TOURIST: obstacle.Tourist,
     stage_data.FLYER: obstacle.Flyer,
     stage_data.BOSS: obstacle.Boss,
+}
+
+# 효과만 다른 아이템: 종류 이름 → 클래스 (지름길은 보낼 곳을 받아야 해서 따로 만든다)
+_ITEM_CLASSES: dict[str, type[item.Item]] = {
+    stage_data.BREATH: item.Breath,
+    stage_data.GUM: item.Gum,
 }
 
 
@@ -81,4 +89,71 @@ def spawn_pedestrians(
             spec.name, spec.x, spec.y, stage.grid, player, index, blockers
         )
         for index, spec in enumerate(stage.pedestrians)
+    ]
+
+
+def spawn_items(
+    stage: Stage,
+    player: Player,
+    warp: item.Warp,
+    sprite_lookup: SpriteLookup = resource.get_sprite,
+) -> list[item.Item]:
+    """스테이지의 아이템 전부. 지름길을 먹으면 warp(x, y)가 플레이어를 샛길 끝으로 보낸다."""
+    return [
+        spawn_item(spec, stage, player, warp, sprite_lookup) for spec in stage.items
+    ]
+
+
+def spawn_item(
+    spec: ItemSpec,
+    stage: Stage,
+    player: Player,
+    warp: item.Warp,
+    sprite_lookup: SpriteLookup = resource.get_sprite,
+) -> item.Item:
+    """아이템 한 줄(spec)을 오브젝트로 만든다. 지름길은 y를 적지 않으면 옆 통로 입구 한가운데에 선다."""
+    is_high = spec.height == stage_data.ITEM_HIGH
+    if spec.kind == stage_data.SHORTCUT:
+        passage = stage.side_passage
+        if passage is None:
+            raise ValueError(f"지름길에는 옆 통로가 있어야 합니다: x = {spec.x}")
+        y = passage.center_y if spec.y is None else spec.y
+        return item.Shortcut(
+            spec.x, y, is_high, player, passage.exit_point, warp, sprite_lookup
+        )
+    item_class = _ITEM_CLASSES.get(spec.kind)
+    if item_class is None:
+        raise ValueError(f"알 수 없는 아이템: {spec.kind}")
+    if spec.y is None:
+        raise ValueError(f"{spec.kind}에는 y 위치가 있어야 합니다: x = {spec.x}")
+    return item_class(spec.x, spec.y, is_high, player, sprite_lookup)
+
+
+def spawn_gate(
+    stage: Stage,
+    player: Player,
+    sprite_lookup: SpriteLookup = resource.get_sprite,
+) -> list[gate.GateLane]:
+    """스테이지의 개찰구를 칸마다 만든다 (개찰구가 없으면 빈 목록).
+
+    닫힌 칸은 플레이어를 막으므로 부르는 쪽이 충돌 쌍에 넣어야 한다.
+    """
+    spec = stage.gate
+    if spec is None:
+        return []
+    # 통로 폭을 칸 수로 똑같이 나눈다. 칸 번호는 y가 작은 쪽(+x를 볼 때 오른쪽)부터다
+    segment = stage.segment_at(spec.x)
+    lane_width = (segment.y1 - segment.y0) / spec.lanes
+    sheet = gate.make_sheet(sprite_lookup)
+    return [
+        gate.GateLane(
+            sheet,
+            spec.x,
+            segment.y0 + lane * lane_width,
+            segment.y0 + (lane + 1) * lane_width,
+            lane in spec.open_lanes,
+            spec.height,
+            player,
+        )
+        for lane in range(spec.lanes)
     ]

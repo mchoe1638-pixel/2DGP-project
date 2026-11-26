@@ -222,7 +222,8 @@ class BossPhase(Enum):
 class Boss(Npc):
     """경고("!") 뒤 걸어와서 붙잡는다: 플레이어는 멈추고 게이지가 오르고, 상사는 말이 끝나면 떠난다.
 
-    대사 말풍선은 화면에 붙는 HUD가 그리므로 여기서는 소리(BOSS_TALK)만 낸다.
+    대사 말풍선과 화면 밖 경고("!")는 화면에 붙는 HUD가 그리므로, 여기서는 소리(BOSS_TALK)만 내고
+    HUD가 볼 상태만 is_alerting·is_speaking으로 알린다.
     """
 
     sheet = "npc_boss_front"
@@ -281,3 +282,13 @@ class Boss(Npc):
             return None
         blink = int(self._warn_time / config.FX_FRAME_PERIOD)
         return self._exclaim, blink % self._exclaim.frames
+
+    @property
+    def is_alerting(self) -> bool:
+        """경고했거나 걸어오는 중인지: 화면 밖에 있어도 플레이어가 어느 쪽인지 알아야 하는 동안이다."""
+        return self.phase in (BossPhase.WARN, BossPhase.WALK)
+
+    @property
+    def is_speaking(self) -> bool:
+        """붙잡고 잔소리하는 중인지 (BOSS_STOP_TIME이 지나 걸어 나가기 시작하면 아니다)."""
+        return self.phase is BossPhase.TALK and self._leave_delay > 0.0

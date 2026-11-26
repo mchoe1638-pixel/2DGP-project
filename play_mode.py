@@ -8,6 +8,8 @@
 승강장의 기둥·벤치도 함께 세운다: 플레이어는 벽처럼 막혀 밀려 나올 뿐 넘어지지 않고, 낮은 벤치는 뛰어넘는다.
 같은 방향으로 걸어가는 행인도 함께 세우지만, 이들은 플레이어와 충돌하지 않는 풍경이다
 (기둥·벤치만 비껴 간다).
+아이템(숨·껌·지름길)은 닿으면 먹는다. 개찰구의 닫힌 칸은 낮은 벽처럼 막지만 뛰어넘을 수 있다.
+지름길을 먹으면 화면이 하얗게 번쩍이고, 가장 하얄 때 플레이어가 샛길 끝으로 옮겨진다.
 
 마우스: 화면에 들어오거나 다시 돌아오면 상대 모드로 잡아 커서를 숨기고, 나가거나 멈추면 풀어 준다.
 움직인 양은 매 프레임 한 번 읽는다 (MOUSEMOTION 이벤트는 쓰지 않는다).
@@ -16,7 +18,7 @@
 - 게이지가 가득 차면 곧바로 실패 → 결과 화면.
 - 골인 문 앞(goal_x)에 닿으면 문이 열리고, 시간·게이지·조작이 멈춘 채 잠깐 두었다가 성공 → 결과 화면.
 
-ESC → 타이틀, 창 닫기 → 종료.
+ESC → 일시정지(pause_mode: ESC 계속, Q 타이틀), 창 닫기 → 종료.
 디버그 키 (화면에는 켜졌다는 표시를 하지 않는다): F1~F4 게이지를 평온·땀·긴장·한계 단계 시작 값으로,
 G 게이지 정지, B 충돌 원 표시(미니맵), M 미니맵, F5 광선 띠 폭 바꾸기, F6 머리 흔들림 켜기/끄기,
 F7 평균 FPS를 콘솔에.
@@ -54,12 +56,14 @@ import config
 import fade
 import game_framework
 import game_world
+import gate
 import input_state
+import item
+import pause_mode  # 순환 import지만 서로를 호출 시점에 모듈 속성으로만 쓰므로 안전하다
 import prop
-import result_mode  # 순환 import지만 서로를 호출 시점에 모듈 속성으로만 쓰므로 안전하다
+import result_mode  # 위와 같은 이유로 안전하다
 import sound
 import spawner
-import title_mode  # 위와 같은 이유로 안전하다
 from camera import Camera
 from fps_meter import FpsMeter
 from game_object import Billboard
@@ -67,10 +71,11 @@ from gauge import Gauge, GaugeStage
 from hud import Hud
 from input_state import InputState
 from minimap import Circle, Minimap
-from obstacle import PLAYER_OBSTACLE
+from obstacle import PLAYER_OBSTACLE, Boss
 from player import Player
 from raycaster import Color, Raycaster
 from stage import Stage, build_stage
+from util import clamp
 from viewmodel import Viewmodel
 
 STAGE_NUMBER = 2  # 3주차에는 스테이지 2만 있다
@@ -121,6 +126,9 @@ show_minimap = False  # 미니맵을 그릴지 (위와 같다)
 pending_fade_in = 0.0
 fade_in_total = 0.0  # 이번 밝아짐의 전체 길이(초)
 fade_in_left = 0.0  # 밝아짐이 끝나기까지 남은 시간(초)
+# 지름길의 하얀 번쩍임: 끝나기까지 남은 시간(초)과, 가장 하얄 때 플레이어를 보낼 곳 (보낸 뒤에는 None)
+warp_left = 0.0
+warp_destination: tuple[float, float] | None = None
 
 
 def music_for(level_of_gauge: GaugeStage) -> str:
@@ -152,12 +160,14 @@ def start_fade_in() -> None:
 # ---------------------------------------------------------------- 모드 함수
 def init() -> None:
     global stage, camera, gauge, player, viewmodel, hud, controls, raycaster, minimap
-    global elapsed, goal_countdown, show_bb, show_minimap
+    global elapsed, goal_countdown, show_bb, show_minimap, warp_left, warp_destination
     game_world.clear()
     show_bb = False
     show_minimap = False
     elapsed = 0.0
     goal_countdown = None
+    warp_left = 0.0
+    warp_destination = None
     start_fade_in()
     stage = build_stage(STAGE_NUMBER)
     camera = Camera(*stage.player_start)
@@ -167,28 +177,57 @@ def init() -> None:
     controls = InputState()
     player = Player(stage, camera, controls, gauge, head_bob_enabled)
     viewmodel = Viewmodel(player, gauge)
-    hud = Hud(stage, gauge, player)
     raycaster = Raycaster(stage.grid)
     minimap = Minimap(stage.grid)
     game_world.add_object(player, game_world.LAYER_PLAYER)
     for spec in stage.deco:
         game_world.add_object(prop.deco_prop(spec, stage), game_world.LAYER_PROP)
-    place_obstacles()
+    bosses = place_obstacles()
+    hud = Hud(stage, gauge, player, camera, bosses)  # 상사가 서 있어야 경고를 띄울 수 있다
+    place_items()
+    place_gate()
     place_pedestrians(place_props())
     sound.play_bgm(music_for(gauge.stage))
     input_state.set_mouse_captured(True)
     fps_meter.restart()
 
 
-def place_obstacles() -> None:
+def place_obstacles() -> list[Boss]:
     """스테이지의 장애물을 월드에 세우고, 플레이어와 부딪히는 쌍으로 맺는다.
 
     플레이어는 왼쪽 목록에 한 번만 넣고, 장애물은 하나씩 오른쪽 목록에 넣는다.
+    HUD가 화면 밖 경고와 말풍선을 띄울 수 있게 상사들을 돌려준다.
     """
     game_world.add_collision_pair(PLAYER_OBSTACLE, player, None)
+    bosses: list[Boss] = []
     for obj in spawner.spawn_obstacles(stage, player):
         game_world.add_object(obj, game_world.LAYER_OBSTACLE)
         game_world.add_collision_pair(PLAYER_OBSTACLE, None, obj)
+        if isinstance(obj, Boss):
+            bosses.append(obj)
+    return bosses
+
+
+def place_items() -> None:
+    """스테이지의 아이템을 월드에 세우고, 플레이어가 닿으면 먹는 쌍으로 맺는다.
+
+    지름길은 먹으면 start_warp를 불러 화면을 번쩍이게 한다.
+    """
+    game_world.add_collision_pair(item.PLAYER_ITEM, player, None)
+    for pickup in spawner.spawn_items(stage, player, start_warp):
+        game_world.add_object(pickup, game_world.LAYER_ITEM)
+        game_world.add_collision_pair(item.PLAYER_ITEM, None, pickup)
+
+
+def place_gate() -> None:
+    """스테이지의 개찰구를 칸마다 월드에 세우고, 플레이어와 부딪히는 쌍으로 맺는다.
+
+    열린 칸은 몸이 없어서 충돌에서 빠지고 그림으로만 서 있다.
+    """
+    game_world.add_collision_pair(gate.PLAYER_GATE, player, None)
+    for lane in spawner.spawn_gate(stage, player):
+        game_world.add_object(lane, game_world.LAYER_PROP)
+        game_world.add_collision_pair(gate.PLAYER_GATE, None, lane)
 
 
 def place_props() -> list[prop.SolidProp]:
@@ -230,6 +269,7 @@ def resume() -> None:
     # 멈춘 동안 뗀 키는 KEYUP을 받지 못했으니, 모두 뗀 것으로 치고 다시 시작한다
     controls.release_all()
     input_state.set_mouse_captured(True)
+    fps_meter.restart()  # 멈춰 있던 시간이 평균 FPS에 섞이지 않게
 
 
 # ---------------------------------------------------------------- 입력
@@ -263,7 +303,7 @@ def handle_event(event: Event) -> None:
     if event.type == SDL_QUIT:
         game_framework.quit()
     elif event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE:
-        game_framework.change_mode(title_mode)
+        game_framework.push_mode(pause_mode)
     elif event.type == SDL_KEYDOWN and event.key in DEBUG_KEYS:
         handle_debug_key(event.key)
     elif goal_countdown is None:  # 골인한 뒤에는 조작을 받지 않는다
@@ -271,8 +311,12 @@ def handle_event(event: Event) -> None:
 
 
 def handle_events() -> None:
+    depth = len(game_framework.stack)
     for event in get_events():
         handle_event(event)
+        if len(game_framework.stack) != depth:
+            # 일시정지가 쌓였다: ESC를 연달아 받아도 한 번만 쌓이도록 남은 입력은 버린다
+            return
 
 
 # ---------------------------------------------------------------- 판 진행
@@ -311,10 +355,35 @@ def check_run_end() -> None:
         start_goal_sequence()
 
 
+def start_warp(x: float, y: float) -> None:
+    """지름길을 먹었을 때: 화면이 하얗게 번쩍이고, 가장 하얄 때 플레이어를 (x, y)로 옮긴다."""
+    global warp_left, warp_destination
+    warp_left = config.SHORTCUT_FLASH_TIME
+    warp_destination = (x, y)
+
+
+def update_warp(dt: float) -> None:
+    """번쩍임을 흘린다. 덮이는 시간이 다 지나 가장 하얘진 순간에 플레이어를 옮긴다."""
+    global warp_left, warp_destination
+    if warp_left <= 0.0:
+        return
+    warp_left = max(0.0, warp_left - dt)
+    if warp_destination is not None and warp_left <= config.SHORTCUT_FADE:
+        player.teleport(*warp_destination)
+        warp_destination = None
+
+
+def warp_alpha() -> float:
+    """하얀 번쩍임의 짙기(0~1): SHORTCUT_FADE초 동안 하얘졌다가 같은 시간 동안 걷힌다."""
+    from_peak = abs(warp_left - config.SHORTCUT_FADE) / config.SHORTCUT_FADE
+    return clamp(0.0, 1.0 - from_peak, 1.0)
+
+
 def update_run(dt: float) -> None:
     """달리는 중의 한 프레임: 시간과 게이지를 흘리고, 움직이고, 부딪히고, 끝났는지 본다."""
     global elapsed
     elapsed += dt
+    update_warp(dt)  # 옮겨졌다면 이번 프레임의 움직임은 옮겨진 곳에서 시작한다
     gauge.step(dt, player.is_running())
     # 심장박동은 한계 단계(95%~)에서만: 가득 찬(실패) 프레임에는 새로 울리지 않는다
     sound.update_heartbeat(dt, gauge.stage is GaugeStage.LIMIT)
@@ -344,6 +413,7 @@ def update() -> None:
     else:
         update_goal_sequence(dt, goal_countdown)
     viewmodel.update()
+    hud.update()
     controls.end_frame()
     fps_meter.tick(raycaster.strip_w)
 
@@ -373,8 +443,11 @@ def collision_circles() -> list[Circle]:
     return circles
 
 
-def draw() -> None:
-    clear_canvas()
+def draw_scene() -> None:
+    """화면 한 장 전체: 월드·1인칭 팔·HUD·미니맵을 그리고, 그 위에 화면 효과(검정 밝아짐·하얀 번쩍임)를 덮는다.
+
+    일시정지 화면도 이 장면을 깔고 그 위에 어둠을 얹는다 (캔버스 비우기와 내보내기는 부르는 쪽이 한다).
+    """
     raycaster.render(camera, floor_color())
     raycaster.draw_billboards(camera, billboards())
     viewmodel.draw()
@@ -383,4 +456,10 @@ def draw() -> None:
         minimap.draw(camera, collision_circles(), show_bb=show_bb)
     if fade_in_left > 0.0:
         fade.to_black(fade_in_left / fade_in_total)
+    fade.to_white(warp_alpha())  # 번쩍이지 않을 때는 0이라 아무것도 그리지 않는다
+
+
+def draw() -> None:
+    clear_canvas()
+    draw_scene()
     update_canvas()

@@ -1,27 +1,32 @@
 """아이템 3종: 심호흡·껌·지름길.
 
-닿으면 한 번만 효과를 내고 월드에서 사라진다. 위아래로 살짝 둥둥 뜬다.
-효과의 내용만 종류마다 다르다 (collect). 충돌 상자는 이미지 크기의 80%다.
+월드에 서 있는 빌보드로, 위아래로 살짝 둥둥 뜬다. 닿으면 한 번만 효과를 내고 월드에서 사라진다.
+효과의 내용만 종류마다 다르다 (collect).
+
+충돌 몸체는 반지름 ITEM_RADIUS의 원기둥이다. 바닥 가까이 놓인 아이템(floor)은 바닥에서 천장까지라
+걸어가도, 뛰어 지나가도 먹는다. 높이 뜬 아이템(high)은 원기둥이 ITEM_HIGH_REACH_Z에서 시작해서,
+점프해 발이 HIGH_ITEM_NEED_Z보다 높이 떠야 머리가 닿는다.
 """
 
 import math
+from collections.abc import Callable
 
 import config
-import fx
 import game_framework
 import game_world
 import resource
 import sound
-from camera import Camera
-from game_object import GameObject
+from game_object import Billboard, Cylinder, GameObject, natural_height
 from player import Player
 from resource import SpriteLookup
 
 PLAYER_ITEM = "player:item"  # 충돌 그룹: 왼쪽은 플레이어, 오른쪽은 아이템들
+# 지름길이 플레이어를 (x, y)로 보내는 일. 하얀 번쩍임과 함께 하는 일은 부르는 쪽(play_mode)이 맡는다
+Warp = Callable[[float, float], None]
 
 
 def bob_offset(elapsed: float) -> float:
-    """둥둥 뜨는 높이(0 ~ 2*폭). 가장 낮을 때가 배치표에 적은 높이다."""
+    """둥둥 뜨는 높이(m, 0 ~ 2*폭). 가장 낮을 때가 배치표에 적은 높이다."""
     phase = elapsed / config.ITEM_BOB_PERIOD * math.tau
     return config.ITEM_BOB_AMPLITUDE * (1.0 - math.cos(phase))
 
@@ -33,48 +38,44 @@ class Item(GameObject):
     def __init__(
         self,
         x: float,
-        height: float,
-        camera: Camera,
+        y: float,
+        high: bool,
         player: Player,
         sprite_lookup: SpriteLookup = resource.get_sprite,
     ) -> None:
-        """height: 이미지 아래끝이 바닥 위로 떠 있는 높이 (둥둥 뜨는 가장 낮은 자리)."""
+        """(x, y)는 그림 아래 가운데. high가 참이면 점프해야 닿는 높이에 뜬다."""
         self.x = float(x)
-        self.height = float(height)
-        self.frame = 0.0
-        self.camera = camera
+        self.y = float(y)
         self.player = player
-        self._lookup = sprite_lookup
+        self.frame = 0.0
+        self._body = sprite_lookup(self.sheet)
+        # 그림 아래끝이 둥둥 뜨는 가장 낮은 높이와, 충돌 원기둥이 시작하는 높이 (둘 다 m)
+        self._float_z = config.HIGH_ITEM_Z if high else 0.0
+        self._reach_z = config.ITEM_HIGH_REACH_Z if high else 0.0
         self._elapsed = 0.0
-
-    def _sprite(self) -> resource.Sprite:
-        return self._lookup(self.sheet)
-
-    def _bottom(self) -> float:
-        """지금 이미지 아래끝의 y."""
-        return config.GROUND_Y + self.height + bob_offset(self._elapsed)
 
     # ------------------------------------------------------------ 게임 오브젝트
     def update(self) -> None:
         dt = game_framework.frame_time
         self._elapsed += dt
-        self.frame = self._sprite().next_frame(self.frame, dt)
+        self.frame = self._body.next_frame(self.frame, dt)
 
-    def get_bb(self) -> tuple[float, float, float, float]:
-        sprite = self._sprite()
-        half_w = sprite.frame_w * config.ITEM_BB_SCALE / 2
-        box_h = sprite.frame_h * config.ITEM_BB_SCALE
-        bottom = self._bottom() + (sprite.frame_h - box_h) / 2
-        return (self.x - half_w, bottom, self.x + half_w, bottom + box_h)
+    def get_bb(self) -> Cylinder:
+        return (self.x, self.y, config.ITEM_RADIUS, self._reach_z, config.WALL_HEIGHT)
 
-    def draw(self) -> None:
-        sprite = self._sprite()
-        if not self.camera.is_visible(self.x, sprite.frame_w / 2):
-            return
-        centre_y = self._bottom() + sprite.frame_h / 2
-        sprite.draw(self.camera.to_screen_x(self.x), centre_y, self.frame)
+    def get_billboard(self) -> Billboard:
+        return Billboard(
+            self._body,
+            int(self.frame),
+            self.x,
+            self.y,
+            self._float_z + bob_offset(self._elapsed),
+            natural_height(self._body),
+        )
 
     def handle_collision(self, group: str, other: GameObject) -> None:
+        if group != PLAYER_ITEM or other is not self.player:
+            return
         sound.play_sfx(self.sfx)
         self.collect()
         game_world.remove_object(self)
@@ -105,19 +106,25 @@ class Gum(Item):
 
 
 class Shortcut(Item):
-    """지름길: 먼지를 일으키며 앞으로 순간이동한다. 카메라는 미끄러지며 따라간다."""
+    """지름길: 먹으면 화면이 하얗게 번쩍이는 사이 샛길 끝으로 순간이동한다."""
 
     sheet = "item_shortcut"
     sfx = sound.ITEM_SHORTCUT
 
-    def collect(self) -> None:
-        self._puff(self.player.x)
-        # push는 스테이지 끝을 넘지 않게 잘라 준다
-        self.player.push(config.ITEM_SHORTCUT_DISTANCE)
-        self._puff(self.player.x)
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        high: bool,
+        player: Player,
+        destination: tuple[float, float],
+        warp: Warp,
+        sprite_lookup: SpriteLookup = resource.get_sprite,
+    ) -> None:
+        """destination은 플레이어를 내려놓을 (x, y). warp가 거기로 보내는 일을 한다."""
+        super().__init__(x, y, high, player, sprite_lookup)
+        self.destination = destination
+        self._warp = warp
 
-    def _puff(self, world_x: float) -> None:
-        for offset in config.FX_DUST_OFFSETS:
-            fx.spawn_dust(
-                world_x + offset, self.camera, config.FX_DUST_TIME, self._lookup
-            )
+    def collect(self) -> None:
+        self._warp(*self.destination)

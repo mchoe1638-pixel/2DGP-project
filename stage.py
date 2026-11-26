@@ -80,6 +80,11 @@ class SidePassage:
     def center_y(self) -> float:
         return (self.y0 + self.y1) / 2
 
+    @property
+    def exit_point(self) -> tuple[float, float]:
+        """지름길이 내려놓는 자리: 샛길 끝(x1)에서 SHORTCUT_LANDING_MARGIN 안쪽의 한가운데."""
+        return (self.x1 - config.SHORTCUT_LANDING_MARGIN, self.center_y)
+
 
 @dataclass(frozen=True)
 class GateSpec:

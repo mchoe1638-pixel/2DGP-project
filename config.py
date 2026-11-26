@@ -43,8 +43,7 @@ MAX_FRAME_TIME = (
     0.05  # 창을 끌거나 로딩이 길어도 한 프레임이 이 시간 이상 흐르지 않게 한다
 )
 
-# ---------------------------------------------------------------- 지면 / 스프라이트
-GROUND_Y = 120  # 바닥 윗면의 y (pico2d 좌표: 화면 아래가 0)
+# ---------------------------------------------------------------- 스프라이트
 FOOT_OFFSET = 3  # 캐릭터 발이 바닥 윗면보다 이만큼 파묻혀 보이게 그린다
 DEFAULT_ANIM_FPS = 2  # manifest에 fps가 없는 시트(NPC 등)의 기본 애니메이션 속도
 
@@ -212,28 +211,33 @@ PEDESTRIAN_YIELD_DIST = 3.0  # 플레이어가 뒤로 이 거리(m) 안에 다�
 PEDESTRIAN_YIELD_GAP = 0.9  # 비켜 줄 때 플레이어 줄과 벌려 두는 옆 간격(m): 두 몸 반지름 합 0.67 + 여유
 PEDESTRIAN_YIELD_SPEED = 2.0  # 비켜 주는 옆걸음 속도(m/s)
 
-# ---------------------------------------------------------------- 아이템 / 장식
-ITEM_BB_SCALE = 0.8  # 아이템 충돌 상자는 이미지 크기의 이 비율
-ITEM_BOB_AMPLITUDE = 5  # 둥둥 뜨는 폭(px). 배치표 높이보다 아래로는 안 내려간다
+# ---------------------------------------------------------------- 아이템 / 개찰구
+ITEM_RADIUS = 0.5  # 아이템 충돌 원기둥의 반지름(m)
+# 'high' 아이템 충돌 원기둥의 아래끝(m): 발이 HIGH_ITEM_NEED_Z보다 높이 떠야 머리(PLAYER_HEIGHT)가 닿는다
+ITEM_HIGH_REACH_Z = HIGH_ITEM_NEED_Z + PLAYER_HEIGHT
+ITEM_BOB_AMPLITUDE = 0.07  # 둥둥 뜨는 폭(m). 배치표 높이보다 아래로는 안 내려간다
 ITEM_BOB_PERIOD = 1.4  # 한 번 오르내리는 시간(초)
 ITEM_BREATH_GAUGE_DROP = 15.0  # 심호흡이 게이지에서 덜어 내는 양(%)
 ITEM_GUM_FREEZE_TIME = 3.0  # 껌이 게이지 상승을 붙잡는 시간(초)
-ITEM_SHORTCUT_DISTANCE = 800  # 지름길이 플레이어를 앞으로 보내는 거리(px)
+SHORTCUT_FADE = 0.15  # 지름길을 먹으면 화면이 하얗게 덮이는 시간(초). 걷히는 데도 같은 시간이 걸린다
+SHORTCUT_FLASH_TIME = 2 * SHORTCUT_FADE  # 하얀 번쩍임 전체(덮이는 시간 + 걷히는 시간). 한가운데에서 옮긴다
+SHORTCUT_LANDING_MARGIN = 0.5  # 지름길이 내려놓는 자리: 샛길 끝에서 이만큼(m) 안쪽
+GATE_RADIUS = 0.2  # 닫힌 개찰구 칸의 충돌 반지름(m): 칸 한가운데 선을 따라 뻗은 막대의 굵기
+GATE_FRAMES = 2  # 개찰구 그림 한 장에 나란히 든 상태의 수: 왼쪽이 닫힌 칸, 오른쪽이 열린 칸
 
 # ---------------------------------------------------------------- 이펙트 / 디버그
 FX_FRAME_PERIOD = 0.12  # 이펙트 시트가 한 칸 넘어가는 시간(초)
-FX_DUST_TIME = 0.36  # 먼지 한 덩이가 떠 있는 시간(초). 3칸을 한 번씩 보여 준다
-FX_DUST_OFFSETS = (-28, 0, 28)  # 먼지 세 덩이가 한 자리 둘레에 놓이는 가로 위치(px)
 NPC_HEAD_HEIGHT = 132  # 바닥에서 NPC 머리 꼭대기까지 (이펙트 위치 기준)
 FX_HEAD_GAP = 6  # 머리 위에 띄우는 이펙트와 머리 사이 틈
 # 1인칭에서 머리 위 표시(물음표·느낌표) 그림 아래끝의 높이(m): 위 두 값(px)을 월드 길이로 바꾼 것
 FX_HEAD_Z = (NPC_HEAD_HEIGHT + FOOT_OFFSET + FX_HEAD_GAP) * SPRITE_M_PER_PX
-FX_STARS_HEIGHT = 118  # 바닥에서 별 이펙트 아래끝까지 (플레이어 머리 둘레)
-FX_PAPER_HEIGHT = 70  # 바닥에서 전단지 이펙트 아래끝까지 (플레이어 가슴 높이)
-FX_EXCLAIM_MARGIN = 60  # "!"는 화면 오른쪽 끝에서 이만큼 안쪽에 고정해 띄운다
-FX_SPEECH_OFFSET_X = -61  # 말풍선은 말하는 사람의 이만큼 옆(왼쪽)에 띄운다
-FX_SPEECH_TEXT_OFFSET = (0, 4)  # 말풍선 그림 중심에서 대사 글자까지의 어긋남
-FX_SPEECH_TEXT_SIZE = 16
+# 상사가 화면 밖에서 다가올 때 띄우는 "!": 화면 왼쪽·오른쪽 끝에서 이만큼(px) 안쪽, 이 높이(px)에 고정한다
+FX_EXCLAIM_MARGIN = 60
+FX_EXCLAIM_Y = 400
+FX_HUD_SCALE = 2  # 화면에 붙는 "!"와 말풍선 그림의 확대 배율 (정수 배율이라 흐려지지 않는다)
+FX_SPEECH_Y = 560  # 말풍선 그림 중심의 y(px). 가로는 화면 가운데 (위쪽 진행 바 아래)
+FX_SPEECH_TEXT_OFFSET = (0, 4)  # 말풍선 그림 중심에서 대사 글자까지의 어긋남 (확대 전 px)
+FX_SPEECH_TEXT_SIZE = 22  # 대사 글자 크기. 11의 배수라 또렷하고, FX_HUD_SCALE배 키운 말풍선 한 줄에 들어간다
 FX_SPEECH_TEXT_COLOR = (40, 40, 48)  # 말풍선은 밝은 바탕이라 어두운 글자
 DEBUG_BB_COLOR = (255, 64, 64)  # B 키로 켜는 충돌 원 색
 
@@ -260,6 +264,12 @@ GOAL_RESULT_DELAY = 1.5  # 골인한 뒤 결과 화면이 뜨기까지(초). 그
 RESULT_INPUT_GUARD = 0.4  # 결과 화면이 뜬 직후 키를 무시하는 시간(초). 점프 연타가 곧장 재시작이 되지 않게
 RESULT_CLEAR_BG_COLOR = (255, 224, 102)  # 성공: 노란 배경
 RESULT_FAIL_BG_COLOR = (0, 0, 0)  # 실패: 검은 화면
+
+# ---------------------------------------------------------------- 일시정지 (ESC)
+PAUSE_DIM_ALPHA = 0.6  # 멈춘 장면 위에 덮는 검은 막의 불투명도 (기획서)
+PAUSE_TEXT = "일시정지 · ESC 계속 · Q 타이틀"
+PAUSE_TEXT_SIZE = 33
+PAUSE_TEXT_COLOR = (253, 246, 227)  # HUD 글자와 같은 크림색
 
 # ---------------------------------------------------------------- HUD / 소리
 SOUND_VOLUME = 0.8  # 전체 볼륨 0.0~1.0. sound.set_volume()으로 한 번에 바꾼다

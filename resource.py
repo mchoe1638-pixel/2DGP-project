@@ -105,10 +105,6 @@ class Sprite:
         """애니메이션 프레임 번호(소수)를 dt초만큼 진행시킨다."""
         return (frame + self.fps * dt) % self.frames
 
-    def ground_center_y(self, height: float = 0) -> float:
-        """발이 지면 위 height만큼 떠 있을 때 스프라이트 중심의 y 좌표."""
-        return config.GROUND_Y + self.frame_h / 2 - config.FOOT_OFFSET + height
-
     def draw(
         self,
         x: float,

@@ -402,3 +402,15 @@ class Player(GameObject):
         """그 자리에 선다 (골인했을 때: 미끄러져 문에 부딪히지 않게). 떠 있으면 그대로 내려온다."""
         self.vx = 0.0
         self.vy = 0.0
+
+    def teleport(self, x: float, y: float) -> None:
+        """(x, y)로 옮겨 서 있는다 (지름길): 수평 속도를 0으로 하고 눈이 한 프레임 늦지 않게 카메라를 맞춘다.
+
+        높이는 그대로라 떠 있었다면 새 자리에서 그대로 내려온다. 벽 안인지는 보지 않는다:
+        부르는 쪽이 비어 있는 자리를 골라야 한다.
+        """
+        self.x = float(x)
+        self.y = float(y)
+        self.vx = 0.0
+        self.vy = 0.0
+        self._place_camera()
