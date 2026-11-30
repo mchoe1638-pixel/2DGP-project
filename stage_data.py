@@ -138,11 +138,16 @@ STAGE2: dict[str, Any] = {
     "obstacles": [
         ("tourist", 17, 3.0),
         ("flyer", 30, 4.0),
+        ("staff", 45, 7.6, {"watch_yaw": math.pi, "away_yaw": 0.0}),
         ("boss", 55, 4.0),
+        ("coworker", 63, 2.0),
         ("crowd", 78, None, 4),  # 계단 폭 전체를 4명이 막음
+        ("help_seeker", 94, 6.4),
         ("tourist", 98, 3.5),
         ("flyer", 117, 2.5),
         ("crowd", 127, None, 3),
+        ("phone_walker", 132, 3.5),
+        ("cart_granny", 140, 4.0),
     ],
     # 승강장 기둥·벤치 (그림 이름, x, y): 몸으로 막는 장식이다. 이름은 config.SOLID_PROP_COLLIDERS의
     # 키이고, 크기(충돌 원기둥)도 거기서 정한다. 기둥은 통로 가운데에서 왼쪽으로 조금 비킨 줄(y 3.7)에
