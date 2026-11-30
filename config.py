@@ -96,12 +96,40 @@ WALL_BUMP_SPEED = 5.0  # 이 속도(m/s) 이상으로 벽에 부딪히면 쿵 �
 CROWD_PUSH = 2.0  # 인파에 닿으면 뒤로 밀려나는 거리(m)
 HIGH_ITEM_Z = 2.1  # 'high' 아이템이 떠 있는 높이(m)
 HIGH_ITEM_NEED_Z = 0.3  # 'high' 아이템을 먹으려면 발이 이만큼 떠 있어야 한다(m)
-STAIRS_SPEED_MULT = 0.7  # 계단 구역에서 최고 속도에 곱한다
 COLLISION_SUBSTEP = 0.25  # 한 번에 이보다 길게 움직이면 나눠서 벽을 검사한다(m)
 IDLE_SPEED_MAX = 0.3  # 수평 속도(m/s)가 이보다 느리면 서 있는 것(Idle)으로 친다
 RUN_SPEED_MIN = 4.0  # 수평 속도(m/s)가 이 이상이면 달리는 것(Run)으로 친다. 게이지가 더 빨리 오른다
 EYE_DROP_TIME = 0.2  # 넘어질 때 눈이 EYE_FALL_HEIGHT까지 내려가는 시간(초)
 EYE_RISE_TIME = 0.3  # 다시 일어설 때 눈이 EYE_HEIGHT로 돌아오는 시간(초)
+
+# ---------------------------------------------------------------- 바닥 높이 / 계단 (m, s)
+STEP_MAX = 0.45  # 옆 칸과 바닥 높이 차가 이 값 이하면 넘어간다. 더 크면 벽처럼 막힌다
+EYE_FOLLOW_TIME = 0.15  # 땅에서 발 높이가 바닥 높이를 따라가는 시간(초). 단마다 안 덜컥거리게
+STAIR_UP_SPEED = 0.7  # 계단을 오를 때 최고 속도에 곱한다
+STAIR_UP_GAUGE = 1.3  # 계단을 오를 때 게이지 상승에 곱한다 (껌 효과 중에는 오르지 않음)
+STAIR_DOWN_SPEED = 1.15  # 계단을 내려갈 때 최고 속도에 곱한다
+STAIR_DOWN_DECEL = 0.5  # 계단을 내려갈 때 DECEL_GROUND에 곱한다
+STAIR_HOP_WINDOW = 0.25  # 오르다 착지하고 이 시간(초) 안에 다시 뛰면 다음 착지까지 안 느려짐
+STAIR_FALL_BACK = 3.0  # 계단을 오르다 넘어지면 오르막 반대로 밀려 내려가는 거리(m)
+STAIR_FALL_BACK_TIME = 0.5  # 그 거리를 밀려 내려가는 시간(초)
+STAIR_FALL_TEXT = "으악!"  # 굴러떨어질 때 말풍선
+STAIR_FALL_TEXT_TIME = 1.0  # 그 말풍선이 떠 있는 시간(초)
+STAIR_SHAKE_TIME = 0.3  # 굴러떨어질 때 화면이 흔들리는 시간(초)
+SCREEN_SHAKE_PX = 14  # 화면 흔들림의 처음 위아래 폭(px). 점점 줄어든다
+SCREEN_SHAKE_HZ = 22  # 화면이 위아래로 흔들리는 빠르기(Hz)
+
+# ---------------------------------------------------------------- 계단 앞면 / 가림선 (렌더링)
+RISER_MAX_DIST = 16.0  # 앞면과 가림선은 이 거리(m) 안에서만 계산한다
+RISER_STRIP_W = 8  # 앞면을 그리는 세로 띠 폭(px)
+RISER_NEAR_COUNT = 8  # 가까운 이 개수의 앞면까지만 텍스처로 그린다. 더 먼 계단은 사각형 하나
+RISER_MIN_PX = 2  # 화면 높이가 이보다 낮은 앞면은 그리지 않는다 (가림선은 갱신)
+STAIR_RISERS_TEXTURED = True  # False면 앞면을 단색 사각형으로 그린다
+RISER_COLOR = (154, 160, 171)  # 앞면 텍스처가 없을 때(또는 단색일 때)의 색
+RISER_NOSING_COLOR = (255, 210, 63)  # 텍스처가 없을 때 앞면 위쪽에 두르는 노란 띠
+RISER_NOSING_RATIO = 0.25  # 노란 띠가 앞면 높이에서 차지하는 비율
+BOARD_CUT_STEP_PX = 4  # 계단에 가린 빌보드 아래를 자르는 높이 단위(px). 같으면 묶어 그린다
+# manifest에 아직 없는 새 그림이 있는 폴더 (읽기만 한다)
+NEW_RESOURCE_DIR = os.path.join(ASSET_ROOT, "resource", "newresource")
 
 # ---------------------------------------------------------------- 머리 흔들림 / 1인칭 팔
 HEAD_BOB_ENABLED = True  # 시작 값. F6으로 켜고 끈다 (꺼도 팔은 걸음에 맞춰 움직인다)
@@ -252,6 +280,14 @@ MINIMAP_PLAYER_PX = 3  # 플레이어 점 반지름(px)
 MINIMAP_OBJECT_COLOR = (90, 200, 255)  # 오브젝트 점 색
 MINIMAP_OBJECT_PX = 2  # 오브젝트 점 반지름(px)
 MINIMAP_VIEW_LINE = 2.0  # 바라보는 방향 선의 길이(칸)
+MINIMAP_HEIGHT_LIFT = 12  # 바닥이 1 m 높을수록 미니맵 바닥색을 밝히는 양 (0~255)
+MINIMAP_STRIPE_LIFT = 28  # 계단의 홀수 열을 더 밝히는 양
+MINIMAP_DEBUG_CELL_PX = 24  # F10 높이 디버그에서의 한 칸 크기(px)
+MINIMAP_DEBUG_VIEW_COLS = 24  # F10에서 보여 주는 가로 칸 수
+MINIMAP_HEIGHT_TEXT_SIZE = 11  # F10 높이 숫자 크기 (Galmuri11은 11의 배수가 또렷하다)
+MINIMAP_HEIGHT_TEXT_COLOR = (255, 255, 255)
+DEBUG_OCCLUSION_COLOR = (255, 0, 255)  # F10: 띠마다 계단 가림선에 찍는 점
+DEBUG_OCCLUSION_DOT_PX = 3  # 그 점의 한 변(px)
 FPS_LOG_INTERVAL = 1.0  # F7을 켜면 이 간격(초)마다 평균 FPS를 콘솔에 남긴다
 
 # ---------------------------------------------------------------- 타이틀

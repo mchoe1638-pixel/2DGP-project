@@ -210,10 +210,40 @@ def find_sprite(name: str, substitute: str = "") -> Sprite | None:
     """
     if name in _manifest_entries():
         return get_sprite(name)
-    if substitute and name not in _reported_missing:
+    if substitute:
+        _report_missing(name, substitute)
+    return None
+
+
+def find_new_sprite(name: str, frames: int = 1) -> Sprite | None:
+    """manifest에 아직 없는 새 그림(config.NEW_RESOURCE_DIR의 PNG)까지 찾는다.
+
+    manifest에 있으면 그것을, 없으면 새 그림 폴더의 name.png를 frames칸짜리 시트로 읽는다.
+    manifest에 없던 이름은 처음 한 번만 로그로 알린다. PNG도 없으면 None이니 부르는 쪽이
+    임시 표시를 그린다. PNG는 바로 읽으므로 pico2d 창을 연 뒤에 부른다.
+    """
+    if name in _manifest_entries():
+        return get_sprite(name)
+    cached = _sprites.get(name)
+    if cached is not None:
+        return cached
+    path = os.path.join(config.NEW_RESOURCE_DIR, f"{name}.png")
+    if not os.path.isfile(path):
+        _report_missing(name, "새 그림 폴더에도 없어 임시 표시로 대신합니다")
+        return None
+    _report_missing(name, "새 그림 폴더의 PNG를 씁니다")
+    image = _load_with_pico2d(path)
+    info = SpriteInfo(name, path, image.w // frames, image.h, frames, None)
+    sprite = Sprite(info, lambda _: image)
+    _sprites[name] = sprite
+    return sprite
+
+
+def _report_missing(name: str, substitute: str) -> None:
+    """manifest에 없는 이름을 처음 한 번만 로그로 알린다."""
+    if name not in _reported_missing:
         _reported_missing.add(name)
         _log.warning("manifest에 %s 이(가) 없어 %s", name, substitute)
-    return None
 
 
 def preload_all() -> None:

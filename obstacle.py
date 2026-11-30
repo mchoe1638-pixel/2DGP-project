@@ -53,10 +53,15 @@ class Npc(GameObject):
         self._walked = 0.0  # 걸어 나가기 시작한 뒤 흐른 시간(초). 투명해지는 데 쓴다
 
     # ------------------------------------------------------------ 충돌
+    def floor_z(self) -> float:
+        """서 있는 칸의 바닥 높이(m). 충돌 원기둥과 그림은 여기서부터 선다."""
+        return self.grid.floor_at(self.x, self.y)
+
     def get_bb(self) -> Cylinder | None:
         if not self.active:
             return None
-        return (self.x, self.y, config.NPC_RADIUS, 0.0, config.NPC_HEIGHT)
+        bottom = self.floor_z()
+        return (self.x, self.y, config.NPC_RADIUS, bottom, bottom + config.NPC_HEIGHT)
 
     def handle_collision(self, group: str, other: GameObject) -> None:
         if group != PLAYER_OBSTACLE or other is not self.player or not self.active:
@@ -130,7 +135,7 @@ class Npc(GameObject):
             self.frame_index(),
             self.x,
             self.y,
-            0.0,
+            self.floor_z(),
             natural_height(self._body),
             self.flip,
             self.alpha,
@@ -146,7 +151,7 @@ class Npc(GameObject):
             frame,
             self.x,
             self.y,
-            config.FX_HEAD_Z,
+            self.floor_z() + config.FX_HEAD_Z,
             natural_height(sprite),
             alpha=self.alpha,
         )

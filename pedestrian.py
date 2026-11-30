@@ -134,7 +134,7 @@ class Pedestrian(GameObject):
             int(self.frame),
             self.x,
             self.y,
-            0.0,
+            self.grid.floor_at(self.x, self.y),
             natural_height(self._body),
             alpha=self.alpha,
         )

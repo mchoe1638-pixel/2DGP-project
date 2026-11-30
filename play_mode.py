@@ -1,7 +1,7 @@
 """플레이 화면 (1인칭).
 
-레이캐스터가 격자 지도의 바닥·천장과 벽을 그리고, 월드에 서 있는 오브젝트(get_billboards)를
-빌보드로 그린 뒤(벽에 가려지는 부분은 레이캐스터가 가린다), 그 위에 1인칭 팔과 HUD를 얹는다.
+레이캐스터가 격자 지도의 바닥·천장·계단과 벽을 그리고, 월드에 서 있는 오브젝트(get_billboards)를
+빌보드로 그린 뒤(벽과 계단에 가려지는 부분은 레이캐스터가 가린다), 그 위에 1인칭 팔과 HUD를 얹는다.
 플레이어는 움직일 때마다 카메라(눈)를 자기 위치로 옮기고, 마우스는 카메라의 고개를 돌린다.
 참을성 게이지는 여기서 만들고 매 프레임 흘려보낸다 (플레이어는 단계를 읽기만 한다).
 장애물은 init()에서 스테이지 데이터대로 세우고, 플레이어와의 충돌은 매 프레임 움직인 뒤에 본다.
@@ -21,7 +21,8 @@
 ESC → 일시정지(pause_mode: ESC 계속, Q 타이틀), 창 닫기 → 종료.
 디버그 키 (화면에는 켜졌다는 표시를 하지 않는다): F1~F4 게이지를 평온·땀·긴장·한계 단계 시작 값으로,
 G 게이지 정지, B 충돌 원 표시(미니맵), M 미니맵, F5 광선 띠 폭 바꾸기, F6 머리 흔들림 켜기/끄기,
-F7 평균 FPS를 콘솔에.
+F7 평균 FPS를 콘솔에,
+F10 높이 디버그(미니맵에 바닥 높이, 화면에 계단 가림선).
 나머지 키는 InputState가 받아 두고 플레이어가 읽는다 (골인한 뒤에는 받지 않는다).
 
 소리는 게이지 단계가 바뀔 때의 배경음 전환, 꾸르륵, 한계 단계의 심장박동, 성공·실패음을 여기서 맡는다.
@@ -43,6 +44,7 @@ from pico2d import (
     SDLK_F5,
     SDLK_F6,
     SDLK_F7,
+    SDLK_F10,
     Event,
     SDLK_b,
     SDLK_g,
@@ -93,6 +95,7 @@ DEBUG_MINIMAP_KEY = SDLK_m  # 미니맵 켜기/끄기
 DEBUG_STRIP_KEY = SDLK_F5  # 광선 띠 폭 바꾸기
 DEBUG_HEAD_BOB_KEY = SDLK_F6  # 머리 흔들림 켜기/끄기
 DEBUG_FPS_KEY = SDLK_F7  # 평균 FPS 기록 켜기/끄기
+DEBUG_HEIGHT_KEY = SDLK_F10  # 높이 디버그 켜기/끄기
 DEBUG_KEYS = frozenset(
     {
         *DEBUG_GAUGE_VALUES,
@@ -102,6 +105,7 @@ DEBUG_KEYS = frozenset(
         DEBUG_STRIP_KEY,
         DEBUG_HEAD_BOB_KEY,
         DEBUG_FPS_KEY,
+        DEBUG_HEIGHT_KEY,
     }
 )
 
@@ -121,6 +125,7 @@ elapsed = 0.0  # 이번 판에서 달린 시간(초). 골인한 뒤에는 흐르
 goal_countdown: float | None = None
 show_bb = False  # 충돌 원을 그릴지 (화면에 들어올 때마다 꺼진 채로 시작한다)
 show_minimap = False  # 미니맵을 그릴지 (위와 같다)
+show_heights = False  # F10 높이 디버그를 그릴지 (위와 같다)
 # 검정에서 밝아지며 시작하는 연출. 인트로에서 들어올 때만 쓰고, 타이틀·결과 화면에서 들어올 때는 0이다
 # 다음 init()에서 시작할 밝아짐의 길이(초). 시작하면 0으로 되돌린다
 pending_fade_in = 0.0
@@ -160,10 +165,12 @@ def start_fade_in() -> None:
 # ---------------------------------------------------------------- 모드 함수
 def init() -> None:
     global stage, camera, gauge, player, viewmodel, hud, controls, raycaster, minimap
-    global elapsed, goal_countdown, show_bb, show_minimap, warp_left, warp_destination
+    global elapsed, goal_countdown, show_bb, show_minimap, show_heights
+    global warp_left, warp_destination
     game_world.clear()
     show_bb = False
     show_minimap = False
+    show_heights = False
     elapsed = 0.0
     goal_countdown = None
     warp_left = 0.0
@@ -185,7 +192,7 @@ def init() -> None:
     bosses = place_obstacles()
     hud = Hud(stage, gauge, player, camera, bosses)  # 상사가 서 있어야 경고를 띄울 수 있다
     place_items()
-    place_gate()
+    place_gates()
     place_pedestrians(place_props())
     sound.play_bgm(music_for(gauge.stage))
     input_state.set_mouse_captured(True)
@@ -219,13 +226,13 @@ def place_items() -> None:
         game_world.add_collision_pair(item.PLAYER_ITEM, None, pickup)
 
 
-def place_gate() -> None:
-    """스테이지의 개찰구를 칸마다 월드에 세우고, 플레이어와 부딪히는 쌍으로 맺는다.
+def place_gates() -> None:
+    """스테이지의 개찰구들을 칸마다 월드에 세우고, 플레이어와 부딪히는 쌍으로 맺는다.
 
     열린 칸은 몸이 없어서 충돌에서 빠지고 그림으로만 서 있다.
     """
     game_world.add_collision_pair(gate.PLAYER_GATE, player, None)
-    for lane in spawner.spawn_gate(stage, player):
+    for lane in spawner.spawn_gates(stage, player):
         game_world.add_object(lane, game_world.LAYER_PROP)
         game_world.add_collision_pair(gate.PLAYER_GATE, None, lane)
 
@@ -282,11 +289,13 @@ def toggle_head_bob() -> None:
 
 def handle_debug_key(key: int) -> None:
     """디버그 키 하나를 처리한다 (어떤 키가 무엇인지는 모듈 설명 참고)."""
-    global show_bb, show_minimap
+    global show_bb, show_minimap, show_heights
     if key == DEBUG_BB_KEY:
         show_bb = not show_bb
     elif key == DEBUG_MINIMAP_KEY:
         show_minimap = not show_minimap
+    elif key == DEBUG_HEIGHT_KEY:
+        show_heights = not show_heights
     elif key == DEBUG_STRIP_KEY:
         raycaster.cycle_strip_width()
     elif key == DEBUG_HEAD_BOB_KEY:
@@ -384,7 +393,7 @@ def update_run(dt: float) -> None:
     global elapsed
     elapsed += dt
     update_warp(dt)  # 옮겨졌다면 이번 프레임의 움직임은 옮겨진 곳에서 시작한다
-    gauge.step(dt, player.is_running())
+    gauge.step(dt, player.is_running(), player.gauge_multiplier())
     # 심장박동은 한계 단계(95%~)에서만: 가득 찬(실패) 프레임에는 새로 울리지 않는다
     sound.update_heartbeat(dt, gauge.stage is GaugeStage.LIMIT)
     game_world.update()
@@ -450,10 +459,14 @@ def draw_scene() -> None:
     """
     raycaster.render(camera, floor_color())
     raycaster.draw_billboards(camera, billboards())
+    if show_heights:
+        raycaster.draw_occlusion_marks()
     viewmodel.draw()
     hud.draw()
-    if show_minimap:
-        minimap.draw(camera, collision_circles(), show_bb=show_bb)
+    if show_minimap or show_heights:  # 높이 디버그는 미니맵을 끈 채 켜도 보인다
+        minimap.draw(
+            camera, collision_circles(), show_bb=show_bb, show_heights=show_heights
+        )
     if fade_in_left > 0.0:
         fade.to_black(fade_in_left / fade_in_total)
     fade.to_white(warp_alpha())  # 번쩍이지 않을 때는 0이라 아무것도 그리지 않는다

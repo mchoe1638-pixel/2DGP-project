@@ -1,4 +1,4 @@
-"""플레이어 (1인칭): 가속도로 움직이는 몸, 점프와 넘어짐, 걸음에 맞춘 머리 흔들림, 카메라(눈) 맞추기.
+"""플레이어 (1인칭): 가속도로 움직이는 몸, 점프·계단·넘어짐, 걸음에 맞춘 머리 흔들림, 카메라(눈) 맞추기.
 
 이동
 - W/S는 바라보는 방향으로 앞뒤, A/D는 옆걸음이다. 입력 방향은 길이 1로 맞춘다 (대각선이 더 빠르지 않게).
@@ -7,14 +7,23 @@
   DECEL_GROUND로 멈춘다 (달리다 손을 떼면 2m 남짓 미끄러진다). 공중에서는 ACCEL_AIR로 조금만 틀 수 있고,
   손을 떼면 속도를 그대로 유지한다.
 - 최고 속도: 걷기 WALK_MAX, SHIFT 달리기 RUN_MAX, 뒤로 BACK_MAX. 긴장 단계(80%~)부터는 SHIFT를 무시한다.
-  땀 단계(50%~)에서는 SWEAT_SPEED_MULT, 계단 위에서는 STAIRS_SPEED_MULT, 전단지(slow) 동안은
-  FLYER_SPEED_MULT를 곱한다.
+  땀 단계(50%~)에서는 SWEAT_SPEED_MULT, 계단을 오를 때는 STAIR_UP_SPEED, 내려갈 때는 STAIR_DOWN_SPEED,
+  전단지(slow) 동안은 FLYER_SPEED_MULT를 곱한다.
 - 몸은 반지름 PLAYER_RADIUS의 원이다. 벽에 막히면 x·y축을 따로 밀어 벽을 따라 미끄러지고
   (map_grid.MapGrid.move_and_slide), 막힌 축의 속도는 0이 된다. 그 축으로 WALL_BUMP_SPEED 이상이었으면 쿵 소리.
   방해물과의 충돌은 발에서 PLAYER_HEIGHT까지 선 원기둥(get_bb)으로 game_world가 검사한다.
   기둥·벤치 같은 막는 장식에 파고들면 stand_clear_of로 벽처럼 밀려 나온다 (넘어지거나 멈추지 않는다).
   밀려 나오는 속도는 PROP_SHOVE_SPEED까지라, 벤치 위로 뛰다 깊이 내려앉아도 순간이동하지 않고 몇 프레임에 걸쳐 나온다.
 - SPACE: 땅에 서 있고 멈춰 있지 않을 때 JUMP_V로 뛴다. 공중에서는 GRAVITY로 떨어진다.
+
+바닥 높이와 계단
+- foot_z는 발의 높이(지도의 절대 높이, m)다. 땅에서는 바닥 높이를 EYE_FOLLOW_TIME에 걸쳐 따라가고(계단 단마다
+  덜컥거리지 않게), 떠 있으면 중력으로 떨어지다 바닥에 닿으면 선다. z는 바닥에서 잰 점프 높이(땅에서는 0)다.
+- 계단에서 오르막 쪽으로 움직이면 오르는 중이다: 느려지고 게이지가 STAIR_UP_GAUGE배로 오른다. 내려가는 중이면
+  빨라지고, 손을 떼도 덜 줄어든다 (DECEL_GROUND × STAIR_DOWN_DECEL).
+- 두 칸씩: 오르다 착지하고 STAIR_HOP_WINDOW 안에 다시 뛰면 다음 착지까지 오르막에서 느려지지 않는다.
+- 오르는 중에 넘어지면 STAIR_FALL_BACK_TIME 동안 오르막 반대로 STAIR_FALL_BACK만큼 굴러떨어지고,
+  화면이 흔들리며 말풍선(STAIR_FALL_TEXT)이 뜬다.
 
 상태: 서기(IDLE) < IDLE_SPEED_MAX ≤ 걷기(WALK) < RUN_SPEED_MIN ≤ 달리기(RUN),
 그리고 공중(AIR)과 멈춤(STUNNED).
@@ -54,6 +63,8 @@ STEP_CYCLE = 2.0
 GAIT_WALK = "walk"
 GAIT_RUN = "run"
 GAIT_STRAIN = "strain"  # 긴장 단계(80%~)에서 움직일 때: 배를 움켜쥐고 좌우로 크게 흔들린다
+# 오르막 방향 속력(m/s)이 이보다 작으면 계단을 오르내리는 것이 아니라 옆걸음으로 친다
+SLOPE_MIN_SPEED = 0.05
 
 
 class Motion(Enum):
@@ -94,7 +105,8 @@ class Player(GameObject):
         self.gauge = gauge
         self.head_bob = head_bob  # 머리 흔들림을 보일지 (F6으로 바뀐다)
         self.x, self.y, _yaw = stage.player_start  # 바라보는 방향은 카메라가 갖는다
-        self.z = 0.0  # 발 높이(m)
+        self.foot_z = stage.grid.floor_at(self.x, self.y)  # 발 높이(m, 지도의 절대 높이)
+        self.grounded = True  # 땅에 서 있는지 (아니면 떠 있다)
         self.vx = 0.0  # 수평 속도(m/s)
         self.vy = 0.0
         self.vz = 0.0  # 위로 +인 속도(m/s)
@@ -109,6 +121,15 @@ class Player(GameObject):
         self._bob_sway = 0.0  # 지금 좌우 흔들림 폭(px)
         self.bob_y = 0.0  # 이번 프레임에 머리가 올라간 높이(m)
         self.bob_x = 0.0  # 이번 프레임에 팔이 옆으로 밀린 거리(px)
+        # 계단: climbing_dir는 이번 프레임에 계단을 오르는 중일 때의 오르막 방향 (아니면 None)
+        self.climbing_dir: tuple[float, float] | None = None
+        self.hopping = False  # 두 칸씩 뛰는 중 (다음 착지까지 오르막에서 안 느려진다)
+        self.landed_climbing = False  # 마지막 착지가 계단을 오르던 중이었는지
+        self.since_landing = 0.0  # 마지막 착지부터 지난 시간(초)
+        self.tumble_remaining = 0.0  # 계단에서 굴러떨어지는 남은 시간(초)
+        self.tumble_dir = (0.0, 0.0)  # 굴러떨어지는 방향 (오르막의 반대)
+        self.shake_remaining = 0.0  # 화면이 흔들리는 남은 시간(초)
+        self.shout_remaining = 0.0  # 굴러떨어질 때 말풍선이 떠 있는 남은 시간(초)
         self._place_camera()
 
     # ------------------------------------------------------------ 상태 읽기
@@ -118,8 +139,15 @@ class Player(GameObject):
         return math.hypot(self.vx, self.vy)
 
     @property
+    def z(self) -> float:
+        """바닥에서 잰 발 높이(m): 점프 높이. 땅에 서 있으면 0 (눈이 따라가는 지연은 치지 않는다)."""
+        if self.grounded:
+            return 0.0
+        return self.foot_z - self.stage.grid.floor_at(self.x, self.y)
+
+    @property
     def is_grounded(self) -> bool:
-        return self.z <= 0.0
+        return self.grounded
 
     @property
     def is_stunned(self) -> bool:
@@ -188,30 +216,59 @@ class Player(GameObject):
             top = config.WALK_MAX
         if self.gauge.stage >= GaugeStage.SWEAT:
             top *= config.SWEAT_SPEED_MULT
-        if self.stage.grid.is_stairs(self.x, self.y):
-            top *= config.STAIRS_SPEED_MULT
+        top *= self._stair_speed_factor()
         if self.is_slowed:
             top *= config.FLYER_SPEED_MULT
         return top
 
+    def gauge_multiplier(self) -> float:
+        """게이지 상승에 곱할 값: 계단을 오르는 중이면 STAIR_UP_GAUGE, 아니면 1."""
+        return config.STAIR_UP_GAUGE if self.climbing_dir is not None else 1.0
+
+    def _slope(self) -> int:
+        """지금 속도로 계단을 오르는 중이면 1, 내려가는 중이면 -1, 계단이 아니거나 옆걸음이면 0."""
+        uphill = self.stage.grid.stair_dir_at(self.x, self.y)
+        if uphill is None:
+            return 0
+        toward = self.vx * uphill[0] + self.vy * uphill[1]  # 오르막 쪽 속력(m/s)
+        if abs(toward) < SLOPE_MIN_SPEED:
+            return 0
+        return 1 if toward > 0.0 else -1
+
+    def _stair_speed_factor(self) -> float:
+        """계단 때문에 최고 속도에 곱할 값. 두 칸씩 뛰는 중에는 오르막에서 느려지지 않는다."""
+        slope = self._slope()
+        if slope > 0 and not self.hopping:
+            return config.STAIR_UP_SPEED
+        if slope < 0:
+            return config.STAIR_DOWN_SPEED
+        return 1.0
+
     def get_bb(self) -> Cylinder | None:
-        """발에서 PLAYER_HEIGHT까지 선 원기둥. 점프하면 발과 함께 올라간다."""
+        """발에서 PLAYER_HEIGHT까지 선 원기둥 (높이는 지도의 절대 높이). 점프하면 발과 함께 올라간다."""
+        bottom = self.stage.grid.floor_at(self.x, self.y) + self.z
         return (
             self.x,
             self.y,
             config.PLAYER_RADIUS,
-            self.z,
-            self.z + config.PLAYER_HEIGHT,
+            bottom,
+            bottom + config.PLAYER_HEIGHT,
         )
 
     # ------------------------------------------------------------ 갱신
     def update(self) -> None:
         dt = game_framework.frame_time
         self._tick_stun(dt)
-        self.slow_remaining = max(0.0, self.slow_remaining - dt)
+        self._tick_timers(dt)
         self._steer(dt)
-        self._update_vertical(dt)
+        self._try_jump()
         self._move(dt)
+        self._tumble(dt)
+        self._settle(dt)
+        climbing = self._slope() > 0
+        self.climbing_dir = (
+            self.stage.grid.stair_dir_at(self.x, self.y) if climbing else None
+        )
         self._update_state(dt)
         self._update_eye(dt)
         self._update_bob(dt)
@@ -224,6 +281,11 @@ class Player(GameObject):
         if not self.is_stunned:
             self.fallen = False  # 멈춤이 끝나면 일어선다
 
+    def _tick_timers(self, dt: float) -> None:
+        self.slow_remaining = max(0.0, self.slow_remaining - dt)
+        self.shake_remaining = max(0.0, self.shake_remaining - dt)
+        self.shout_remaining = max(0.0, self.shout_remaining - dt)
+
     def _steer(self, dt: float) -> None:
         """입력과 최고 속도로 정한 목표 속도 쪽으로 수평 속도를 옮긴다."""
         if self.is_stunned:
@@ -231,8 +293,12 @@ class Player(GameObject):
             return
         ahead, aside = self.wish_input()
         has_input = ahead != 0.0 or aside != 0.0
-        if self.is_grounded:
-            rate = config.ACCEL_GROUND if has_input else config.DECEL_GROUND
+        if self.is_grounded and has_input:
+            rate = config.ACCEL_GROUND
+        elif self.is_grounded:
+            rate = config.DECEL_GROUND
+            if self._slope() < 0:
+                rate *= config.STAIR_DOWN_DECEL  # 내려가던 계단에서는 덜 멈춘다
         elif has_input:
             rate = config.ACCEL_AIR
         else:
@@ -243,19 +309,19 @@ class Player(GameObject):
             self.vx, self.vy, direction_x * top, direction_y * top, rate * dt
         )
 
-    def _update_vertical(self, dt: float) -> None:
-        """SPACE로 뛰고, 떠 있으면 중력으로 떨어진다. 바닥에 닿으면 선다."""
-        can_jump = self.is_grounded and not self.is_stunned
-        if can_jump and self.controls.was_pressed(JUMP_KEY):
-            self.vz = config.JUMP_V
-            sound.play_sfx(sound.JUMP)
-        if self.is_grounded and self.vz <= 0.0:
+    def _try_jump(self) -> None:
+        """SPACE로 뛴다. 계단을 오르다 착지한 지 STAIR_HOP_WINDOW 안이면 두 칸씩 뛰기가 된다."""
+        if not self.is_grounded or self.is_stunned:
             return
-        self.vz -= config.GRAVITY * dt
-        self.z += self.vz * dt
-        if self.z <= 0.0:
-            self.z = 0.0
-            self.vz = 0.0
+        if not self.controls.was_pressed(JUMP_KEY):
+            return
+        self.hopping = (
+            self.landed_climbing and self.since_landing <= config.STAIR_HOP_WINDOW
+        )
+        self.foot_z = max(self.foot_z, self.stage.grid.floor_at(self.x, self.y))
+        self.vz = config.JUMP_V
+        self.grounded = False
+        sound.play_sfx(sound.JUMP)
 
     def _move(self, dt: float) -> None:
         """속도만큼 옮기되 벽에 막힌 축은 멈춘다. 그 축으로 빨랐으면 쿵 소리."""
@@ -274,6 +340,45 @@ class Player(GameObject):
             self.vx = 0.0
         if moved.hit_y:
             self.vy = 0.0
+
+    def _tumble(self, dt: float) -> None:
+        """계단에서 굴러떨어지는 중이면 오르막 반대쪽으로 밀려 내려간다 (벽에는 막힌다)."""
+        if self.tumble_remaining <= 0.0:
+            return
+        step = min(dt, self.tumble_remaining)
+        self.tumble_remaining -= step
+        distance = config.STAIR_FALL_BACK / config.STAIR_FALL_BACK_TIME * step
+        moved = self.stage.grid.move_and_slide(
+            self.x,
+            self.y,
+            self.tumble_dir[0] * distance,
+            self.tumble_dir[1] * distance,
+            config.PLAYER_RADIUS,
+        )
+        self.x, self.y = moved.x, moved.y
+
+    def _settle(self, dt: float) -> None:
+        """옮긴 자리에 발 높이를 맞춘다. 땅에서는 바닥 높이를 따라가고, 떠 있으면 중력으로 떨어진다."""
+        floor = self.stage.grid.floor_at(self.x, self.y)
+        if self.is_grounded:
+            follow = min(1.0, dt / config.EYE_FOLLOW_TIME)
+            self.foot_z += (floor - self.foot_z) * follow
+            self.since_landing += dt
+            return
+        self.vz -= config.GRAVITY * dt
+        self.foot_z += self.vz * dt
+        if self.foot_z > floor:
+            return
+        self.foot_z = floor  # 오르막으로 뛰면 올라가는 중에도 계단에 걸린다: 바닥 아래로는 안 간다
+        if self.vz <= 0.0:
+            self._land()
+
+    def _land(self) -> None:
+        self.vz = 0.0
+        self.grounded = True
+        self.hopping = False
+        self.since_landing = 0.0
+        self.landed_climbing = self._slope() > 0
 
     def _update_state(self, dt: float) -> None:
         state = self._current_motion()
@@ -330,7 +435,17 @@ class Player(GameObject):
         self.bob_x = self._bob_sway * wave
 
     def _place_camera(self) -> None:
-        self.camera.place(self.x, self.y, self.eye_base + self.z + self.bob_y)
+        eye_z = self.foot_z + self.eye_base + self.bob_y
+        self.camera.place(self.x, self.y, eye_z, self._shake_offset())
+
+    def _shake_offset(self) -> float:
+        """굴러떨어질 때 화면을 위아래로 흔드는 크기(px). STAIR_SHAKE_TIME 동안 점점 줄어든다."""
+        if self.shake_remaining <= 0.0:
+            return 0.0
+        fade = self.shake_remaining / config.STAIR_SHAKE_TIME
+        elapsed = config.STAIR_SHAKE_TIME - self.shake_remaining
+        wave = math.cos(2.0 * math.pi * config.SCREEN_SHAKE_HZ * elapsed)
+        return config.SCREEN_SHAKE_PX * fade * wave
 
     # ------------------------------------------------------------ 다른 쪽에서 부르는 것
     def stun(self, duration: float) -> None:
@@ -392,11 +507,23 @@ class Player(GameObject):
         self._place_camera()
 
     def fall(self) -> None:
-        """넘어진다: FALL_STOP_TIME 멈춤, 게이지 +FALL_GAUGE_ADD, 넘어지는 소리. 눈이 바닥 가까이로 내려간다."""
+        """넘어진다: FALL_STOP_TIME 멈춤, 게이지 +FALL_GAUGE_ADD, 넘어지는 소리. 눈이 바닥 가까이로 내려간다.
+
+        계단을 오르던 중이었으면 아래로 굴러떨어진다. 방해물이 밀거나 멈춰 속도를 0으로 만든 뒤에 불리므로,
+        오르던 중인지는 이번 프레임에 움직인 기록(climbing_dir)으로 본다.
+        """
         self.stun(config.FALL_STOP_TIME)
         self.fallen = True
         self.gauge.add(config.FALL_GAUGE_ADD)
         sound.play_sfx(sound.FALL)
+        if self.climbing_dir is not None:
+            self._start_tumble(self.climbing_dir)
+
+    def _start_tumble(self, uphill: tuple[float, float]) -> None:
+        self.tumble_dir = (-uphill[0], -uphill[1])
+        self.tumble_remaining = config.STAIR_FALL_BACK_TIME
+        self.shake_remaining = config.STAIR_SHAKE_TIME
+        self.shout_remaining = config.STAIR_FALL_TEXT_TIME
 
     def halt(self) -> None:
         """그 자리에 선다 (골인했을 때: 미끄러져 문에 부딪히지 않게). 떠 있으면 그대로 내려온다."""
@@ -406,11 +533,15 @@ class Player(GameObject):
     def teleport(self, x: float, y: float) -> None:
         """(x, y)로 옮겨 서 있는다 (지름길): 수평 속도를 0으로 하고 눈이 한 프레임 늦지 않게 카메라를 맞춘다.
 
-        높이는 그대로라 떠 있었다면 새 자리에서 그대로 내려온다. 벽 안인지는 보지 않는다:
+        바닥에서 잰 높이는 그대로라 떠 있었다면 새 자리에서 그대로 내려온다. 벽 안인지는 보지 않는다:
         부르는 쪽이 비어 있는 자리를 골라야 한다.
         """
+        lift = self.z
         self.x = float(x)
         self.y = float(y)
+        self.foot_z = self.stage.grid.floor_at(self.x, self.y) + lift
         self.vx = 0.0
         self.vy = 0.0
+        self.climbing_dir = None
+        self.tumble_remaining = 0.0
         self._place_camera()

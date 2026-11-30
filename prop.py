@@ -21,7 +21,7 @@ PLAYER_PROP = "player:prop"  # 충돌 그룹: 왼쪽은 플레이어, 오른쪽�
 
 
 class Prop(GameObject):
-    """월드에 서 있는 그림 한 장. (x, y)는 그림 아래 가운데, z는 그 높이(m)다."""
+    """월드에 서 있는 그림 한 장. (x, y)는 그림 아래 가운데, z는 그 높이(m, 지도의 절대 높이)다."""
 
     def __init__(
         self,
@@ -48,13 +48,13 @@ class SolidProp(Prop):
     def __init__(
         self, name: str, sprite: Sprite, x: float, y: float, player: Player
     ) -> None:
-        super().__init__(sprite, x, y)
+        super().__init__(sprite, x, y, player.stage.grid.floor_at(x, y))
         self.name = name
         self.player = player
         self.radius, self.height = config.SOLID_PROP_COLLIDERS[name]
 
     def get_bb(self) -> Cylinder:
-        return (self.x, self.y, self.radius, 0.0, self.height)
+        return (self.x, self.y, self.radius, self.z, self.z + self.height)
 
     def push_out(self, x: float, y: float, body_radius: float) -> tuple[float, float]:
         """(x, y)에 선 반지름 body_radius의 몸이 이 장식에서 떨어지려면 움직여야 할 (dx, dy). 멀면 (0, 0)."""
@@ -72,9 +72,10 @@ def deco_prop(
     """배치표 한 줄(DecoSpec)을 월드에 세울 장식으로 바꾼다.
 
     왼벽(WALL_LEFT)에 거는 장식은 그 x를 덮는 통로 구간의 왼벽에서 DECO_WALL_INSET만큼
-    앞에, 눈높이보다 조금 높은 DECO_SIGN_Z에 선다. 모르는 자리면 ValueError.
+    앞에, 그 자리 바닥에서 눈높이보다 조금 높은 DECO_SIGN_Z만큼 위에 선다. 모르는 자리면 ValueError.
     """
     if spec.place == WALL_LEFT:
         y = stage.segment_at(spec.x).y1 - config.DECO_WALL_INSET
-        return Prop(lookup(spec.sprite), spec.x, y, config.DECO_SIGN_Z)
+        z = stage.grid.floor_at(spec.x, y) + config.DECO_SIGN_Z
+        return Prop(lookup(spec.sprite), spec.x, y, z)
     raise ValueError(f"알 수 없는 장식 자리: {spec.place}")

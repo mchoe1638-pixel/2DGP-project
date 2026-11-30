@@ -91,9 +91,15 @@ class CrowdMember(GameObject):
         self.passable = passable
 
     # ------------------------------------------------------------ 충돌
+    def floor_z(self) -> float:
+        """서 있는 칸의 바닥 높이(m). 비켜서도 x가 같아 높이는 그대로다."""
+        return self.player.stage.grid.floor_at(self.x, self.home_y)
+
     def body(self) -> Cylinder:
         """닫혀 있을 때 서 있는 몸통. 틈이 열려 비켜서 있어도 늘 제자리(home_y)를 가리킨다."""
-        return (self.x, self.home_y, config.CROWD_RADIUS, 0.0, config.CROWD_HEIGHT)
+        bottom = self.floor_z()
+        top = bottom + config.CROWD_HEIGHT
+        return (self.x, self.home_y, config.CROWD_RADIUS, bottom, top)
 
     def get_bb(self) -> Cylinder | None:
         if self.passable:
@@ -135,7 +141,7 @@ class CrowdMember(GameObject):
             int(self.frame) % self._body.frames,
             self.x,
             self.y,
-            0.0,
+            self.floor_z(),
             natural_height(self._body),
         )
 

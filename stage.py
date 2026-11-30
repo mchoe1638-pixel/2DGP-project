@@ -115,7 +115,7 @@ class Stage:
     grid: MapGrid
     segments: tuple[Segment, ...]
     side_passage: SidePassage | None
-    gate: GateSpec | None
+    gates: tuple[GateSpec, ...]
     goal_door: Cell
     obstacles: tuple[ObstacleSpec, ...]
     props: tuple[PropSpec, ...]
@@ -166,7 +166,7 @@ def build_stage(number: int) -> Stage:
         grid=grid,
         segments=segments,
         side_passage=side_passage,
-        gate=_gate(data.get("gates")),
+        gates=_gates(data.get("gates")),
         goal_door=goal_door,
         obstacles=tuple(_obstacle(row) for row in data.get("obstacles", ())),
         props=_props(data.get("props", ()), grid),
@@ -249,9 +249,17 @@ def _end_wall_cells(
     }
 
 
-def _gate(raw: Mapping[str, Any] | None) -> GateSpec | None:
+def _gates(
+    raw: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None
+) -> tuple[GateSpec, ...]:
+    """개찰구 목록. 없으면 빈 튜플이고, 하나만 적은 dict는 한 개짜리 목록으로 본다."""
     if raw is None:
-        return None
+        return ()
+    rows = (raw,) if isinstance(raw, Mapping) else raw
+    return tuple(_gate(row) for row in rows)
+
+
+def _gate(raw: Mapping[str, Any]) -> GateSpec:
     lanes = int(raw["lanes"])
     open_lanes = tuple(int(lane) for lane in raw["open_lanes"])
     if any(not 0 <= lane < lanes for lane in open_lanes):

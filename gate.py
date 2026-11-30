@@ -69,9 +69,15 @@ class GateLane(GameObject):
     def center_y(self) -> float:
         return (self.y0 + self.y1) / 2
 
+    def floor_z(self) -> float:
+        """칸이 서 있는 바닥 높이(m). 그림과 가로막은 여기서부터 선다."""
+        return self.player.stage.grid.floor_at(self.x, self.center_y)
+
     def get_billboard(self) -> Billboard:
         frame = OPEN_FRAME if self.is_open else CLOSED_FRAME
-        return Billboard(self.sheet, frame, self.x, self.center_y, 0.0, self._world_h)
+        return Billboard(
+            self.sheet, frame, self.x, self.center_y, self.floor_z(), self._world_h
+        )
 
     def _nearest_point(self) -> tuple[float, float]:
         """플레이어에게서 가장 가까운 막대 위의 점."""
@@ -81,7 +87,8 @@ class GateLane(GameObject):
         if self.is_open:
             return None
         x, y = self._nearest_point()
-        return (x, y, config.GATE_RADIUS, 0.0, self.height)
+        bottom = self.floor_z()
+        return (x, y, config.GATE_RADIUS, bottom, bottom + self.height)
 
     def handle_collision(self, group: str, other: GameObject) -> None:
         if group != PLAYER_GATE or other is not self.player:

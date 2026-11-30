@@ -10,14 +10,16 @@ from typing import NamedTuple
 import config
 from resource import Sprite
 
-# 충돌 원기둥: (x, y, 반지름, 아래 z, 위 z). 모두 월드 좌표(m)이고 z는 바닥에서의 높이다
+# 충돌 원기둥: (x, y, 반지름, 아래 z, 위 z). 모두 월드 좌표(m)이고 z는 지도의 절대 높이다
+# (바닥에 선 몸은 아래 z가 그 칸의 바닥 높이)
 Cylinder = tuple[float, float, float, float, float]
 
 
 class Billboard(NamedTuple):
     """월드에 세운 그림 한 장. 늘 카메라를 마주 보고, 멀수록 작아진다.
 
-    (x, y)는 그림 아래 가운데가 서 있는 월드 위치(m), z는 그 높이(m, 0 = 바닥).
+    (x, y)는 그림 아래 가운데가 서 있는 월드 위치(m), z는 그 높이(m, 지도의 절대 높이:
+    바닥에 서 있으면 그 칸의 바닥 높이).
     world_h는 그림 높이(m)이고 너비는 시트 칸의 가로세로 비로 정한다.
     flip은 좌우 반전, alpha는 투명도(1 = 불투명)다.
     """

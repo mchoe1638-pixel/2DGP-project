@@ -106,12 +106,13 @@ class Gauge:
         self._debug_frozen = not self._debug_frozen
 
     # ------------------------------------------------------------ 시간
-    def step(self, dt: float, running: bool) -> None:
-        """dt초가 흘렀다. running이면 달리는 배율로 오른다."""
+    def step(self, dt: float, running: bool, slope_multiplier: float = 1.0) -> None:
+        """dt초가 흘렀다. running이면 달리는 배율로, slope_multiplier가 있으면 그만큼 더 곱해 오른다."""
         self._tick_growl(dt)
         rising_time = self._tick_freeze(dt)
         if rising_time > 0.0:
             multiplier = config.RUN_GAUGE_MULT if running else 1.0
+            multiplier *= slope_multiplier
             self.set_value(self._value + self.rate * multiplier * rising_time)
 
     def _tick_freeze(self, dt: float) -> float:

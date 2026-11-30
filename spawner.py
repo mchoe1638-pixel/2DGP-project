@@ -16,7 +16,7 @@ import stage_data
 from game_object import GameObject
 from player import Player
 from resource import SpriteLookup
-from stage import ItemSpec, ObstacleSpec, Stage
+from stage import GateSpec, ItemSpec, ObstacleSpec, Stage
 
 # 홀로 서는 장애물: 종류 이름 → 클래스
 _SINGLES: dict[str, type[obstacle.Npc]] = {
@@ -129,18 +129,29 @@ def spawn_item(
     return item_class(spec.x, spec.y, is_high, player, sprite_lookup)
 
 
-def spawn_gate(
+def spawn_gates(
     stage: Stage,
     player: Player,
     sprite_lookup: SpriteLookup = resource.get_sprite,
 ) -> list[gate.GateLane]:
-    """스테이지의 개찰구를 칸마다 만든다 (개찰구가 없으면 빈 목록).
+    """스테이지의 개찰구를 모두 칸마다 만든다 (개찰구가 없으면 빈 목록).
 
     닫힌 칸은 플레이어를 막으므로 부르는 쪽이 충돌 쌍에 넣어야 한다.
     """
-    spec = stage.gate
-    if spec is None:
-        return []
+    return [
+        lane
+        for spec in stage.gates
+        for lane in _gate_lanes(spec, stage, player, sprite_lookup)
+    ]
+
+
+def _gate_lanes(
+    spec: GateSpec,
+    stage: Stage,
+    player: Player,
+    sprite_lookup: SpriteLookup,
+) -> list[gate.GateLane]:
+    """개찰구 하나(spec)의 칸들."""
     # 통로 폭을 칸 수로 똑같이 나눈다. 칸 번호는 y가 작은 쪽(+x를 볼 때 오른쪽)부터다
     segment = stage.segment_at(spec.x)
     lane_width = (segment.y1 - segment.y0) / spec.lanes

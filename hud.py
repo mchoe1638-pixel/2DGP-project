@@ -1,5 +1,5 @@
 """플레이 화면의 HUD: 참을성 게이지, 남은 거리와 진행 바, 스테이지 번호, 조준점,
-화면 밖에서 다가오는 상사의 경고("!")와 붙잡혔을 때의 대사 말풍선.
+화면 밖에서 다가오는 상사의 경고("!"), 대사 말풍선(상사에게 붙잡혔을 때, 계단에서 굴러떨어질 때).
 
 카메라와 상관없이 화면의 같은 자리에 그리고, 월드를 다 그린 뒤 맨 위에 얹는다
 (상사의 "!"만 어느 쪽 가장자리에 띄울지 고르려고 카메라를 본다).
@@ -130,7 +130,7 @@ class Hud:
         self._draw_stage_number()
         self._draw_crosshair()
         self._draw_boss_alerts()
-        self._draw_boss_speech()
+        self._draw_speech()
 
     def _top_row_middle(self) -> int:
         """위쪽 줄(게이지·스테이지 번호)의 세로 중심."""
@@ -252,16 +252,25 @@ class Hud:
                 x = config.SCREEN_W - config.FX_EXCLAIM_MARGIN
             exclaim.draw(x, config.FX_EXCLAIM_Y, frame, scale=config.FX_HUD_SCALE)
 
-    def _draw_boss_speech(self) -> None:
-        """상사가 붙잡고 잔소리하는 동안 위쪽 가운데에 말풍선과 대사를 띄운다."""
-        if not any(boss.is_speaking for boss in self.bosses):
+    def _speech_line(self) -> str | None:
+        """말풍선에 띄울 대사: 굴러떨어지는 비명이 먼저, 그다음 상사의 잔소리. 없으면 None."""
+        if self.player.shout_remaining > 0.0:
+            return config.STAIR_FALL_TEXT
+        if any(boss.is_speaking for boss in self.bosses):
+            return config.BOSS_SPEECH_TEXT
+        return None
+
+    def _draw_speech(self) -> None:
+        """대사가 있으면 위쪽 가운데에 말풍선과 함께 띄운다."""
+        line = self._speech_line()
+        if line is None:
             return
         scale = config.FX_HUD_SCALE
         centre_x = config.SCREEN_W // 2
         self._lookup(SPEECH_SPRITE).draw(centre_x, config.FX_SPEECH_Y, scale=scale)
         offset_x, offset_y = config.FX_SPEECH_TEXT_OFFSET
         text.draw(
-            config.BOSS_SPEECH_TEXT,
+            line,
             centre_x + offset_x * scale,
             config.FX_SPEECH_Y + offset_y * scale,
             size=config.FX_SPEECH_TEXT_SIZE,

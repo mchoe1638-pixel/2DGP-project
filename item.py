@@ -60,8 +60,14 @@ class Item(GameObject):
         self._elapsed += dt
         self.frame = self._body.next_frame(self.frame, dt)
 
+    def floor_z(self) -> float:
+        """아이템이 선 칸의 바닥 높이(m). 그림과 충돌 원기둥의 높이는 여기서부터 잰다."""
+        return self.player.stage.grid.floor_at(self.x, self.y)
+
     def get_bb(self) -> Cylinder:
-        return (self.x, self.y, config.ITEM_RADIUS, self._reach_z, config.WALL_HEIGHT)
+        floor = self.floor_z()
+        bottom = floor + self._reach_z
+        return (self.x, self.y, config.ITEM_RADIUS, bottom, floor + config.WALL_HEIGHT)
 
     def get_billboard(self) -> Billboard:
         return Billboard(
@@ -69,7 +75,7 @@ class Item(GameObject):
             int(self.frame),
             self.x,
             self.y,
-            self._float_z + bob_offset(self._elapsed),
+            self.floor_z() + self._float_z + bob_offset(self._elapsed),
             natural_height(self._body),
         )
 

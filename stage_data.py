@@ -34,14 +34,16 @@ STAGE2: dict[str, Any] = {
     "goal_x": 147,
     "player_start": (2.5, 3.0, 0.0),  # x, y, yaw
     "base_rate": 1.4,
-    "segments": [  # x0, x1, y0, y1, 왼벽(y1쪽) 텍스처, 오른벽(y0쪽) 텍스처, 바닥
+    # x0, x1, y0, y1, 왼벽(y1쪽) 텍스처, 오른벽(y0쪽) 텍스처, 바닥, x0 쪽 높이, x1 쪽 높이(m)
+    "segments": [
         # 승강장: 왼쪽은 난간 너머 바깥 풍경, 오른쪽은 스크린도어 (오른벽 무늬는 wall_runs)
-        (0, 40, 0, 6, "tex_rail", "tex_psd_panel", "normal"),
-        (40, 46, 0, 8, "tex_wall_tile", "tex_wall_tile", "normal"),  # 개찰구
-        (46, 70, 0, 8, "tex_wall_ad", "tex_wall_tile", "normal"),  # 대합실
-        (70, 90, 1, 6, "tex_wall_stairs", "tex_wall_stairs", "stairs"),  # 계단: 좁음
+        (0, 40, 0, 6, "tex_rail", "tex_psd_panel", "normal", 0, 0),
+        (40, 46, 0, 8, "tex_wall_tile", "tex_wall_tile", "normal", 0, 0),  # 개찰구
+        (46, 70, 0, 8, "tex_wall_ad", "tex_wall_tile", "normal", 0, 0),  # 대합실
+        # 계단: 좁음. 20칸 동안 4m 올라간다
+        (70, 90, 1, 6, "tex_wall_stairs", "tex_wall_stairs", "stairs", 0, 4),
         # 윗층 통로 (x=148이 끝벽)
-        (90, 148, 0, 7, "tex_wall_tile", "tex_wall_ad", "normal"),
+        (90, 148, 0, 7, "tex_wall_tile", "tex_wall_ad", "normal", 4, 4),
     ],
     # 지름길 옆 통로 (y 7~9)
     "side_passage": {"x0": 108, "x1": 121, "y_side": "left", "width": 2},
@@ -81,8 +83,8 @@ STAGE2: dict[str, Any] = {
     "wall_signs": [(30, "left"), (60, "right"), (95, "left"), (125, "right")],
     # 끝벽 가운데 칸을 tex_door_wc 로. 플레이어 x ≥ goal_x 면 골인
     "goal_door": (148, 3),
-    # 닫힌 칸은 점프로 넘기
-    "gates": {"x": 42.5, "lanes": 4, "open_lanes": [3], "height": 0.5},
+    # 개찰구 목록. 닫힌 칸은 점프로 넘기
+    "gates": [{"x": 42.5, "lanes": 4, "open_lanes": [3], "height": 0.5}],
     "obstacles": [
         ("tourist", 17, 3.0),
         ("flyer", 30, 4.0),
