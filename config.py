@@ -113,6 +113,8 @@ STAIR_UP_SPEED = 0.7  # 계단을 오를 때 최고 속도에 곱한다
 STAIR_UP_GAUGE = 1.3  # 계단을 오를 때 게이지 상승에 곱한다 (껌 효과 중에는 오르지 않음)
 STAIR_DOWN_SPEED = 1.15  # 계단을 내려갈 때 최고 속도에 곱한다
 STAIR_DOWN_DECEL = 0.5  # 계단을 내려갈 때 DECEL_GROUND에 곱한다
+# 오르막 방향 속력(m/s)이 이보다 작으면 계단을 오르내리는 것이 아니라 옆걸음으로 친다
+SLOPE_MIN_SPEED = 0.05
 STAIR_HOP_WINDOW = 0.25  # 오르다 착지하고 이 시간(초) 안에 다시 뛰면 다음 착지까지 안 느려짐
 STAIR_FALL_BACK = 3.0  # 계단을 오르다 넘어지면 오르막 반대로 밀려 내려가는 거리(m)
 STAIR_FALL_BACK_TIME = 0.5  # 그 거리를 밀려 내려가는 시간(초)
@@ -160,6 +162,8 @@ FAKE_GOAL_SPEECH_TIME = 2.5  # 청소부 말풍선이 떠 있는 시간(초)
 FAKE_CLEANER_DIST = 0.6  # 청소부가 청소 중인 문에서 앞으로 나와 서는 거리(m)
 FAKE_SIGN_DIST = 1.5  # 청소 중 표지판이 문 앞에 서는 거리(m)
 FAKE_DUST_TIME = 0.8  # 열린 셔터 앞에 먼지가 이는 시간(초)
+FAKE_DUST_DIST = 0.3  # 그 먼지가 셔터에서 앞으로 떨어진 거리(m)
+FAKE_DUST_HEIGHT = 1.0  # 먼지 그림의 월드 높이(m): 원래 크기(0.4m)로는 셔터 폭에 비해 작다
 GOAL_BLINK_TIME = 0.5  # 목표가 바뀌면 "WC까지" 숫자가 깜빡이는 시간(초)
 GOAL_BLINK_PERIOD = 0.125  # 그때 노랑·흰색이 한 번 바뀌는 간격(초)
 GOAL_BLINK_COLOR = (255, 210, 63)
@@ -248,6 +252,7 @@ BOSS_SPEECH_TEXT = "김대리~ 잠깐만!"  # 말풍선 대사 (기획서)
 # ---------------------------------------------------------------- 새 방해꾼 (수치·대사는 도감)
 # "기본값"으로 적은 것은 도감에 없어 정한 값이다
 NPC_SPEECH_TIME = 1.5  # 알아보고 건네는 말풍선이 떠 있는 시간(초). 기본값
+SIGHT_SAMPLE_STEP = 0.2  # 벽에 가렸는지 볼 때 시선을 이 간격(m)으로 짚어 본다. 기본값
 # 아는 친구: 알아보면 달려온다. 방향을 천천히 틀어서 마지막에 비키거나 기둥 뒤에 숨으면 놓친다
 FRIEND_NOTICE_DIST = 12.0  # 이 거리(m) 안에서 플레이어가 보이면 알아본다
 FRIEND_SPEED = 3.5  # 달려오는 속도(m/s)
@@ -272,11 +277,15 @@ COWORKER_SLOW_MULT = 0.7  # 같이 걷는 동안 플레이어 이동 속도에 �
 COWORKER_SHAKE_SPEED = 4.5  # 이 속도(m/s) 이상으로 COWORKER_SHAKE_TIME 동안 달리면 떨쳐 낸다
 COWORKER_SHAKE_TIME = 2.0
 COWORKER_GAUGE_ADD = 10.0  # 커피를 받으면 오르는 게이지(%)
+# 정면 충돌: 이 속도(m/s) 이상이고, 가는 방향과 동료 쪽의 각도 코사인이 이 값(약 45°) 이상
+COWORKER_HEAD_ON_SPEED = 1.0  # 기본값
+COWORKER_HEAD_ON_COS = 0.7  # 기본값
 COWORKER_SPEECH_TEXT = "김대리님!\n커피 한 잔 하실래요?"
 # 도움을 청하는 사람: 벽가에 앉아 있고 길을 막지 않는다. 곁에서 멈추면 동전을 건넨다 (한 번)
 HELP_DIST = 1.2  # 이 거리(m) 안에서
 HELP_STOP_TIME = 1.0  # 이 시간(초) 멈춰 서면
 HELP_GAUGE_DROP = 8.0  # 게이지가 이만큼(%) 내려간다
+HELP_STILL_SPEED = 0.3  # 속도(m/s)가 이보다 낮으면 멈춰 선 것으로 본다. 기본값
 HELP_SPEECH_DIST = 4.0  # 이 거리(m) 안에 오면 말을 건다. 기본값
 HELP_SPEECH_TEXT = "조금만 도와주세요…"
 # 폰 보는 직장인: 앞을 안 보고 걷다가 갑자기 방향을 바꾼다
@@ -383,6 +392,32 @@ GOAL_RESULT_DELAY = 1.5  # 골인한 뒤 결과 화면이 뜨기까지(초). 그
 RESULT_INPUT_GUARD = 0.4  # 결과 화면이 뜬 직후 키를 무시하는 시간(초). 점프 연타가 곧장 재시작이 되지 않게
 RESULT_CLEAR_BG_COLOR = (255, 224, 102)  # 성공: 노란 배경
 RESULT_FAIL_BG_COLOR = (0, 0, 0)  # 실패: 검은 화면
+SAVE_WARNING_Y = 110  # 결과 화면의 "저장하지 못했습니다" 글자의 세로 중심 y(px)
+ENDING_TEXT_SIZE = 66  # 엔딩 화면의 한 줄. Galmuri11은 11의 배수 크기에서 또렷하다
+
+# ---------------------------------------------------------------- 스테이지 선택
+SELECT_HEADLINE_Y = 610  # 화면 제목의 세로 중심 y(px)
+SELECT_HEADLINE_SIZE = 44
+SELECT_CARD_W = 224  # 카드 한 장의 가로(px). 다섯 장이 가로 한 줄에 놓인다
+SELECT_CARD_H = 300
+SELECT_CARD_GAP = 20  # 카드 사이 간격(px)
+SELECT_CARD_BOTTOM = 210  # 카드 아랫변의 y
+SELECT_BORDER_PX = 8  # 고른 카드를 두르는 테두리 두께
+# 카드 안 글자의 세로 중심: 카드 윗변에서 아래로 내려온 거리(px)
+SELECT_NUMBER_DROP = 50
+SELECT_NAME_DROP = 110
+SELECT_RATE_DROP = 155
+SELECT_BEST_LABEL_DROP = 215
+SELECT_BEST_DROP = 250
+SELECT_NUMBER_SIZE = 33
+SELECT_TEXT_SIZE = 22
+SELECT_HINT_Y = 110  # 조작 안내의 세로 중심 y
+SELECT_ACCENT_COLOR = (255, 224, 102)  # 화면 제목과 고른 카드의 테두리
+SELECT_CARD_COLOR = (253, 246, 227)  # 열린 카드: 크림색
+SELECT_CARD_INK = TITLE_BG_COLOR
+SELECT_LOCKED_COLOR = (62, 59, 94)  # 잠긴 카드
+SELECT_LOCKED_INK = (160, 158, 188)
+SELECT_HINT_COLOR = (253, 246, 227)
 
 # ---------------------------------------------------------------- 일시정지 (ESC)
 PAUSE_DIM_ALPHA = 0.6  # 멈춘 장면 위에 덮는 검은 막의 불투명도 (기획서)

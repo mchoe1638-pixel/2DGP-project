@@ -29,6 +29,7 @@ NO_MARKER = "머리 위 표시 없이 그린다"  # 표시 그림이 manifest에
 
 class Npc(GameObject):
     sheet = ""  # 종류마다 정하는 몸 시트 이름
+    radius: float = config.NPC_RADIUS  # 충돌 원기둥과 벽 막힘에 쓰는 반지름(m)
 
     def __init__(
         self,
@@ -82,7 +83,7 @@ class Npc(GameObject):
         if not self.active:
             return None
         bottom = self.floor_z()
-        return (self.x, self.y, config.NPC_RADIUS, bottom, bottom + config.NPC_HEIGHT)
+        return (self.x, self.y, self.radius, bottom, bottom + config.NPC_HEIGHT)
 
     def handle_collision(self, group: str, other: GameObject) -> None:
         if group != PLAYER_OBSTACLE or other is not self.player or not self.active:
@@ -107,7 +108,7 @@ class Npc(GameObject):
 
     def _move(self, dx: float, dy: float) -> SlideResult:
         """벽에 막히면 미끄러지며 (dx, dy)만큼 가려 한다. 막힌 축은 결과에 표시된다."""
-        moved = self.grid.move_and_slide(self.x, self.y, dx, dy, config.NPC_RADIUS)
+        moved = self.grid.move_and_slide(self.x, self.y, dx, dy, self.radius)
         self.x, self.y = moved.x, moved.y
         return moved
 
@@ -178,6 +179,42 @@ class Npc(GameObject):
             alpha=self.alpha,
         )
         return (self.get_billboard(), marker)
+
+
+class StandingNpc(Npc):
+    """벽처럼 막아서는 사람: 닿아도 멈춰 세우지 않고 사라지지도 않는다.
+
+    파고든 플레이어를 몸 밖으로 밀어낸다. falls가 참이면 FALL_SPEED 이상으로 처음 닿은 순간
+    넘어뜨린다. 계속 맞닿아 있는 동안에는 다시 넘어뜨리지 않는다.
+    """
+
+    falls = True  # 빠르게 부딪히면 넘어지는지
+
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        player: Player,
+        sprite_lookup: SpriteLookup = resource.get_sprite,
+    ) -> None:
+        super().__init__(x, y, player, sprite_lookup)
+        self._touching = False  # 이번 프레임에 플레이어와 겹쳤다
+        self._was_touching = False  # 바로 앞 프레임에 겹쳤다
+
+    def handle_collision(self, group: str, other: GameObject) -> None:
+        if group != PLAYER_OBSTACLE or other is not self.player or not self.active:
+            return
+        fresh = not self._was_touching
+        self._touching = True
+        # 밀어내면 파고들던 속도가 0이 되므로, 얼마나 세게 부딪혔는지는 먼저 읽는다
+        hit_hard = self.falls and fresh and self.player.falls_on_impact
+        self.player.stand_clear_of(self.x, self.y, self.radius + config.PLAYER_RADIUS)
+        if hit_hard:
+            self.player.fall()
+
+    def step(self, dt: float) -> None:
+        self._was_touching, self._touching = self._touching, False
+        super().step(dt)
 
 
 class Tourist(Npc):

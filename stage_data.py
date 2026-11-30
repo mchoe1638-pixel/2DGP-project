@@ -6,7 +6,10 @@
 이 파일은 데이터만 적는다. 격자 지도와 오브젝트 배치로 바꾸는 일은 stage.py가 맡는다.
 """
 
+import math
 from typing import Any
+
+import config
 
 # ---------------------------------------------------------------- 배치표 이름
 TOURIST = "tourist"  # 관광객: 길을 묻는다 (멈춤)
@@ -41,8 +44,42 @@ TEX_SHUTTER = "tex_shutter"  # 가짜 골인 뒤에 열리는 셔터
 PROP_ESC_CLOSED = "prop_esc_closed"  # 멈춘 에스컬레이터 입구의 가림막 (지나갈 수 있다)
 PROP_CLEANING_SIGN = "prop_cleaning_sign"  # 청소 중 안내판 (지나갈 수 있다)
 
-# ---------------------------------------------------------------- 스테이지 2
+# ---------------------------------------------------------------- 스테이지 1: 한산한 아침 역
+STAGE1: dict[str, Any] = {
+    "name": "한산한 아침 역",
+    "length": 92,
+    "goal_x": 89,
+    "player_start": (2.5, 3.5, 0.0),
+    "base_rate": 1.0,
+    "segments": [
+        (0, 24, 0, 7, "tex_wall_tile", "tex_psd_panel", "normal", 0, 0),
+        (24, 30, 0, 8, "tex_wall_tile", "tex_wall_tile", "normal", 0, 0),
+        (30, 50, 0, 9, "tex_wall_ad", "tex_wall_tile", "normal", 0, 0),
+        (50, 60, 5, 9, "tex_wall_stairs", "tex_wall_stairs", "stairs", 0, 4),
+        (60, 90, 2, 8, "tex_wall_tile", "tex_wall_ad", "normal", 4, 4),
+    ],
+    # 계단 옆 에스컬레이터 (비어 있다: 높이와 꼭대기 가림을 보여 주는 첫 계단)
+    "ramps": [("esc_up", 50, 60, 8, 9, config.ESC_PUSH)],
+    "blocks": [(50, 60, 7, 8, "tex_wall_escalator")],
+    "pillars": [(40, 3), (40, 6)],
+    "wall_signs": [(18, "left"), (44, "right"), (75, "left")],
+    "goal_door": (90, 5),
+    "gates": [{"x": 27, "lanes": 4, "open_lanes": [1, 2], "height": 0.5}],
+    "obstacles": [
+        ("tourist", 12, 3.5),
+        ("flyer", 36, 6),
+        ("friend", 46, 2),
+        ("tourist", 64, 5),
+    ],
+    "items": [
+        ("breath", 16, 5.5, "high"),
+        ("breath", 78, 6.5, "high"),
+    ],
+}
+
+# ---------------------------------------------------------------- 스테이지 2: 출근 러시아워
 STAGE2: dict[str, Any] = {
+    "name": "출근 러시아워",
     "length": 150,
     "goal_x": 147,
     "player_start": (2.5, 3.0, 0.0),  # x, y, yaw
@@ -152,7 +189,229 @@ STAGE2: dict[str, Any] = {
     "deco": [("prop_stairs_sign", 69, "wall_left")],
 }
 
-STAGES: dict[int, dict[str, Any]] = {2: STAGE2}
+# ---------------------------------------------------------------- 스테이지 3: 청소 중입니다!
+STAGE3: dict[str, Any] = {
+    "name": "청소 중입니다!",
+    "length": 198,
+    "goal_x": 195,
+    "player_start": (2.5, 3.0, 0.0),
+    "base_rate": 1.5,
+    "segments": [
+        (0, 26, 0, 6, "tex_wall_tile", "tex_psd_panel", "normal", 0, 0),
+        (26, 32, 0, 8, "tex_wall_tile", "tex_wall_tile", "normal", 0, 0),
+        (32, 52, 0, 8, "tex_wall_ad", "tex_wall_tile", "normal", 0, 0),
+        (52, 62, 0, 5, "tex_wall_stairs", "tex_wall_stairs", "stairs", 0, 4),
+        (62, 98, 1, 7, "tex_wall_tile", "tex_wall_ad", "normal", 4, 4),
+        (98, 118, 1, 4, "tex_wall_tile", "tex_wall_tile", "stairs", 4, -4),
+        (118, 140, 1, 4, "tex_wall_tile", "tex_wall_tile", "normal", -4, -4),
+        (140, 160, 0, 5, "tex_wall_stairs", "tex_wall_stairs", "stairs", -4, 4),
+        (160, 164, 0, 10, "tex_wall_tile", "tex_wall_tile", "normal", 4, 4),
+        (164, 196, 5, 10, "tex_wall_tile", "tex_wall_ad", "normal", 4, 4),
+    ],
+    "ramps": [
+        ("esc_up", 52, 62, 4, 5, config.ESC_PUSH),
+        ("esc_up", 140, 160, 4, 5, config.ESC_PUSH),
+    ],
+    "blocks": [
+        (52, 62, 3, 4, "tex_wall_escalator"),
+        (140, 160, 3, 4, "tex_wall_escalator"),
+    ],
+    # x=96에 닿으면 청소 중인 문(98, 5)이 드러나고 옆 셔터(x=98, y 1~3)가 열린다
+    "fake_goal": {
+        "x": 96,
+        "door": (98, 5),
+        "shutter": {"x": 98, "y0": 1, "y1": 4},
+        "sign": "청소 중",
+    },
+    "pillars": [(42, 2), (42, 5), (176, 7)],
+    "wall_signs": [
+        (20, "left"),
+        (46, "right"),
+        (90, "left"),
+        (130, "left"),
+        (184, "right"),
+    ],
+    "goal_door": (196, 7),
+    "gates": [{"x": 29, "lanes": 4, "open_lanes": [3], "height": 0.5}],
+    "obstacles": [
+        ("tourist", 12, 3),
+        ("flyer", 20, 4),
+        ("staff", 31, 7.4, {"watch_yaw": math.pi, "away_yaw": 0.0}),
+        ("boss", 47, 6.5),
+        ("coworker", 84, 2),
+        ("friend", 90, 5.5),
+        ("phone_walker", 121, 2.5),
+        ("cart_granny", 132, 2.5),
+        ("crowd", 150, (0, 3), 3),
+        ("esc_stander", 148, 4.5),
+        ("boss", 167, 8.5),
+        ("flyer", 178, 7),
+        ("help_seeker", 186, 9.3),
+        ("crowd", 191, None, 3),
+    ],
+    "items": [
+        ("breath", 16, 4.5, "high"),
+        ("gum", 44, 1, "floor"),
+        ("breath", 72, 5, "high"),
+        ("shortcut", 123, None, "floor"),
+        ("breath", 162, 1.5, "high"),
+        ("gum", 182, 6, "floor"),
+    ],
+}
+
+# ---------------------------------------------------------------- 스테이지 4: 환승 지옥
+STAGE4: dict[str, Any] = {
+    "name": "환승 지옥",
+    "length": 180,
+    "goal_x": 177,
+    "player_start": (2.5, 3.0, 0.0),
+    "base_rate": 1.9,
+    "segments": [
+        (0, 22, 0, 6, "tex_wall_tile", "tex_psd_panel", "normal", 0, 0),
+        (22, 34, 0, 6, "tex_wall_stairs", "tex_wall_stairs", "stairs", 0, 4),
+        (34, 80, 0, 12, "tex_wall_tile", "tex_wall_ad", "normal", 4, 4),
+        (80, 86, 2, 10, "tex_wall_tile", "tex_wall_tile", "normal", 4, 4),
+        (86, 120, 2, 8, "tex_wall_ad", "tex_wall_tile", "normal", 4, 4),
+        (120, 130, 3, 7, "tex_wall_stairs", "tex_wall_stairs", "stairs", 4, 0),
+        (130, 156, 0, 5, "tex_wall_tile", "tex_wall_ad", "normal", 0, 0),
+        (156, 160, 0, 10, "tex_wall_tile", "tex_wall_tile", "normal", 0, 0),
+        (160, 178, 6, 10, "tex_wall_tile", "tex_wall_ad", "normal", 0, 0),
+    ],
+    "ramps": [("esc_up", 22, 34, 5, 6, config.ESC_PUSH)],
+    "blocks": [
+        (22, 34, 4, 5, "tex_wall_escalator"),
+        (42, 74, 4, 8, "tex_wall_ad"),  # 갈림길 가운데 벽
+    ],
+    "floor_zones": [("moving", 88, 118, 2, 4, config.MOVING_PUSH)],
+    # 바로 앞(x=137) 왼벽의 WC 표지 때문에 진짜 길처럼 보이는 막다른 골목 (의도한 함정)
+    "dead_ends": [
+        {"x0": 140, "x1": 146, "side": "left", "depth": 3, "sign": TEX_WALL_SIGN_WC},
+    ],
+    "pillars": [(100, 6), (112, 6)],
+    "wall_signs": [
+        (16, "left"),
+        (60, "left"),
+        (104, "right"),
+        (137, "left"),
+        (150, "right"),
+    ],
+    "goal_door": (178, 8),
+    "gates": [{"x": 83, "lanes": 4, "open_lanes": [0], "height": 0.5}],
+    "obstacles": [
+        ("tourist", 10, 3),
+        ("flyer", 18, 2),
+        ("crowd", 28, (0, 4), 3),
+        ("esc_stander", 25, 5.5),
+        ("esc_stander", 31, 5.5),
+        ("crowd", 56, (0, 4), 2),
+        ("cart_granny", 66, 2),
+        ("coworker", 52, 10),
+        ("boss", 66, 10),
+        ("staff", 85, 9.4, {"watch_yaw": math.pi, "away_yaw": 0.0}),
+        ("phone_walker", 100, 3),
+        ("flyer", 110, 6),
+        ("friend", 133, 2.5),
+        ("help_seeker", 150, 3.8),
+        ("boss", 162, 8.5),
+        ("crowd", 170, None, 3),
+    ],
+    "items": [
+        ("breath", 60, 10.5, "high"),
+        ("gum", 62, 2, "floor"),
+        ("breath", 104, 6.5, "high"),
+        ("shortcut", 122, None, "floor"),
+    ],
+}
+
+# ---------------------------------------------------------------- 스테이지 5: 금요일 막차
+STAGE5: dict[str, Any] = {
+    "name": "금요일 막차",
+    "length": 202,
+    "goal_x": 199,
+    "player_start": (2.5, 2.5, 0.0),
+    "base_rate": 2.0,
+    "segments": [
+        (0, 18, 0, 5, "tex_wall_tile", "tex_psd_panel", "normal", -4, -4),
+        (18, 28, 0, 7, "tex_wall_stairs", "tex_wall_stairs", "stairs", -4, 0),
+        (28, 34, 0, 8, "tex_wall_tile", "tex_wall_tile", "normal", 0, 0),
+        (
+            34,
+            76,
+            0,
+            10,
+            "tex_wall_construction",
+            "tex_wall_construction",
+            "normal",
+            0,
+            0,
+        ),
+        (76, 80, 0, 10, "tex_wall_tile", "tex_wall_tile", "normal", 0, 0),
+        (80, 104, 6, 10, "tex_wall_tile", "tex_wall_ad", "normal", 0, 0),
+        (104, 110, 4, 10, "tex_wall_tile", "tex_wall_tile", "normal", 0, 0),
+        (110, 120, 4, 8, "tex_wall_stairs", "tex_wall_stairs", "stairs", 0, -4),
+        (120, 140, 3, 7, "tex_wall_tile", "tex_wall_tile", "normal", -4, -4),
+        (140, 160, 3, 8, "tex_wall_stairs", "tex_wall_stairs", "stairs", -4, 4),
+        (160, 164, 0, 8, "tex_wall_tile", "tex_wall_tile", "normal", 4, 4),
+        (164, 200, 0, 4, "tex_wall_tile", "tex_wall_ad", "normal", 4, 4),
+    ],
+    "ramps": [
+        ("esc_stop", 18, 28, 4, 5, 0.0),  # 점검 중: 계단처럼 걸어 오른다
+        ("esc_down", 18, 28, 6, 7, -config.ESC_PUSH),  # 거꾸로 오르는 지름길
+        ("esc_up", 140, 160, 7, 8, config.ESC_PUSH),
+    ],
+    "blocks": [
+        (18, 28, 3, 4, "tex_wall_escalator"),
+        (18, 28, 5, 6, "tex_wall_escalator"),
+        (40, 44, 0, 7, "tex_wall_construction"),
+        (50, 54, 3, 10, "tex_wall_construction"),
+        (60, 64, 0, 7, "tex_wall_construction"),
+        (68, 72, 3, 10, "tex_wall_construction"),
+        (140, 160, 6, 7, "tex_wall_escalator"),
+    ],
+    "pillars": [(130, 5)],
+    "wall_signs": [(12, "left"), (90, "left"), (130, "right"), (180, "left")],
+    "goal_door": (200, 2),
+    "gates": [
+        {"x": 31, "lanes": 4, "open_lanes": [0], "height": 0.5},
+        {"x": 107, "lanes": 4, "open_lanes": [3], "height": 0.5},
+    ],
+    "obstacles": [
+        ("tourist", 8, 2.5),
+        ("flyer", 14, 3),
+        ("crowd", 23, (0, 3), 3),
+        ("staff", 33, 7.4, {"watch_yaw": math.pi, "away_yaw": 0.0}),
+        ("phone_walker", 47, 8.5),
+        ("coworker", 57, 5),
+        ("friend", 66, 8.5),
+        ("boss", 74, 5),
+        ("staff", 109, 4.6, {"watch_yaw": math.pi, "away_yaw": 0.0}),
+        ("phone_walker", 122, 5),
+        ("cart_granny", 132, 5),
+        ("help_seeker", 137, 6.4),
+        ("crowd", 150, (3, 6), 3),
+        ("esc_stander", 146, 7.5),
+        ("esc_stander", 154, 7.5),
+        ("boss", 167, 2),
+        ("flyer", 178, 2),
+        ("crowd", 188, None, 3),
+        ("friend", 195, 2),
+    ],
+    "items": [
+        ("breath", 10, 4, "high"),
+        ("gum", 52, 1.5, "floor"),
+        ("breath", 92, 8, "high"),
+        ("shortcut", 124, None, "floor"),
+        ("breath", 176, 3, "high"),
+    ],
+}
+
+STAGES: dict[int, dict[str, Any]] = {
+    1: STAGE1,
+    2: STAGE2,
+    3: STAGE3,
+    4: STAGE4,
+    5: STAGE5,
+}
 
 
 def get_stage_data(number: int) -> dict[str, Any]:
@@ -161,3 +420,9 @@ def get_stage_data(number: int) -> dict[str, Any]:
         return STAGES[number]
     except KeyError:
         raise KeyError(f"스테이지 {number} 데이터는 아직 없습니다.") from None
+
+
+def next_stage_number(number: int) -> int:
+    """number번 다음 스테이지의 번호. 마지막 스테이지 다음은 첫 스테이지다."""
+    numbers = sorted(STAGES)
+    return numbers[(numbers.index(number) + 1) % len(numbers)]

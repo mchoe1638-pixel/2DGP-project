@@ -96,6 +96,28 @@ def _check_border(grid: MapGrid) -> None:
 # ---------------------------------------------------------------- 렌더러
 class Raycaster:
     def __init__(self, grid: MapGrid) -> None:
+        self._painter = RectPainter()
+        self._strip_src = pico2d.SDL_Rect(0, 0, 1, 1)  # 벽 띠: 텍스처에서 떼는 세로줄
+        self._strip_dst = pico2d.SDL_Rect(0, 0, 1, 1)
+        self._board_src = pico2d.SDL_Rect(0, 0, 1, 1)  # 빌보드: 시트에서 떼는 한 칸
+        self._board_dst = pico2d.SDL_FRect(0.0, 0.0, 1.0, 1.0)
+        self.strip_w = config.RAY_STRIP_W
+        self.zbuf: list[float] = []  # 띠마다 벽까지의 수직 거리(m)
+        self._sides: list[int] = []
+        self._codes: list[int] = []
+        self._us: list[float] = []  # 띠가 닿은 벽면 위의 가로 위치 (0~1)
+        self._opens: list[int] = []  # 띠마다 벽에 닿기 직전에 지난 바닥 칸의 배열 위치
+        self._ray_x: list[float] = []  # 띠마다 광선 방향의 x·y 성분 (계단 챌면에 쓴다)
+        self._ray_y: list[float] = []
+        self.set_grid(grid)
+
+    # ------------------------------------------------------------ 설정
+    def set_grid(self, grid: MapGrid) -> None:
+        """그릴 지도를 grid로 바꾸고, 지도에서 뽑아 두는 표를 모두 새로 만든다.
+
+        셔터가 열려 지도가 달라질 때도 부른다. 띠 폭은 그대로이고, 골인 문은 닫힌 모습으로
+        돌아간다.
+        """
         _check_border(grid)
         self.grid = grid
         self._to_pos, self._to_neg = _walls_ahead(grid)
@@ -109,7 +131,6 @@ class Raycaster:
             grid.column_top[index % grid.width] - height + config.WALL_HEIGHT
             for index, height in enumerate(self._heights)
         ]
-        self._painter = RectPainter()
         self._risers = StairRisers(grid)
         self._base_colors = wall_colors(grid)
         # 칸 값 → 텍스처 (0번은 바닥이라 비워 둔다). None이면 단색 띠로 그린다.
@@ -121,20 +142,7 @@ class Raycaster:
         self._door_skin = (
             None if self._door_code is None else self._skins[self._door_code]
         )
-        self._strip_src = pico2d.SDL_Rect(0, 0, 1, 1)  # 벽 띠: 텍스처에서 떼는 세로줄
-        self._strip_dst = pico2d.SDL_Rect(0, 0, 1, 1)
-        self._board_src = pico2d.SDL_Rect(0, 0, 1, 1)  # 빌보드: 시트에서 떼는 한 칸
-        self._board_dst = pico2d.SDL_FRect(0.0, 0.0, 1.0, 1.0)
-        self.strip_w = config.RAY_STRIP_W
-        self.zbuf: list[float] = []  # 띠마다 벽까지의 수직 거리(m)
-        self._sides: list[int] = []
-        self._codes: list[int] = []
-        self._us: list[float] = []  # 띠가 닿은 벽면 위의 가로 위치 (0~1)
-        self._opens: list[int] = []  # 띠마다 벽에 닿기 직전에 지난 바닥 칸의 배열 위치
-        self._ray_x: list[float] = []  # 띠마다 광선 방향의 x·y 성분 (계단 챌면에 쓴다)
-        self._ray_y: list[float] = []
 
-    # ------------------------------------------------------------ 설정
     @property
     def strip_count(self) -> int:
         return -(-config.SCREEN_W // self.strip_w)  # 올림: 마지막 띠가 화면 끝을 넘어도 된다
@@ -166,8 +174,13 @@ class Raycaster:
             self._skins[code] = None if is_open else skin
 
     # ------------------------------------------------------------ 그리기
-    def render(self, camera: Camera, floor_color: Color) -> None:
-        """바닥·천장 띠를 깔고, 광선을 쏴 계단 챌면과 벽을 그린다. zbuf가 이번 프레임 값으로 바뀐다."""
+    def render(
+        self, camera: Camera, floor_color: Color, anim_time: float = 0.0
+    ) -> None:
+        """바닥·천장 띠를 깔고, 광선을 쏴 계단 챌면과 벽을 그린다. zbuf가 이번 프레임 값으로 바뀐다.
+
+        anim_time(초)은 에스컬레이터 디딤판처럼 움직이는 면의 시각이다.
+        """
         self._draw_backdrop(camera, floor_color)
         self._cast_all(camera)
         self._risers.prepare(
@@ -178,7 +191,7 @@ class Raycaster:
             self._ray_x,
             self._ray_y,
         )
-        self._risers.draw(self._painter, self.zbuf, self.strip_w)
+        self._risers.draw(self._painter, self.zbuf, self.strip_w, anim_time)
         self._draw_walls(camera)
 
     def _draw_backdrop(self, camera: Camera, floor_color: Color) -> None:

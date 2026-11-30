@@ -5,8 +5,11 @@
 
 from collections.abc import Sequence
 
+import bystanders
 import config
 import crowd
+import encounters
+import esc_stander
 import gate
 import item
 import obstacle
@@ -24,6 +27,12 @@ _SINGLES: dict[str, type[obstacle.Npc]] = {
     stage_data.TOURIST: obstacle.Tourist,
     stage_data.FLYER: obstacle.Flyer,
     stage_data.BOSS: obstacle.Boss,
+    stage_data.FRIEND: encounters.Friend,
+    stage_data.COWORKER: encounters.Coworker,
+    stage_data.HELP_SEEKER: bystanders.HelpSeeker,
+    stage_data.PHONE_WALKER: bystanders.PhoneWalker,
+    stage_data.CART_GRANNY: bystanders.CartGranny,
+    stage_data.ESC_STANDER: esc_stander.EscStander,
 }
 
 # 효과만 다른 아이템: 종류 이름 → 클래스 (지름길은 보낼 곳을 받아야 해서 따로 만든다)
@@ -57,12 +66,37 @@ def spawn_obstacle(
         segment = stage.segment_at(spec.x)
         low, high = spec.y_range or (segment.y0, segment.y1)
         return crowd.make_crowd(spec.x, low, high, spec.count, player, sprite_lookup)
+    if spec.kind == stage_data.STAFF:
+        return [_make_staff(spec, player, sprite_lookup)]
     npc_class = _SINGLES.get(spec.kind)
     if npc_class is None:
         raise ValueError(f"알 수 없는 장애물: {spec.kind}")
+    return [npc_class(spec.x, _required_y(spec), player, sprite_lookup)]
+
+
+def _required_y(spec: ObstacleSpec) -> float:
     if spec.y is None:
         raise ValueError(f"{spec.kind}에는 y 위치가 있어야 합니다: x = {spec.x}")
-    return [npc_class(spec.x, spec.y, player, sprite_lookup)]
+    return spec.y
+
+
+def _make_staff(
+    spec: ObstacleSpec, player: Player, sprite_lookup: SpriteLookup
+) -> encounters.Staff:
+    """역무원은 지켜볼 때와 딴 데 볼 때의 방향(rad)을 options로 받는다."""
+    missing = {"watch_yaw", "away_yaw"} - set(spec.options)
+    if missing:
+        raise ValueError(
+            f"{spec.kind}의 options에 {sorted(missing)}이 필요합니다: x = {spec.x}"
+        )
+    return encounters.Staff(
+        spec.x,
+        _required_y(spec),
+        player,
+        sprite_lookup,
+        spec.options["watch_yaw"],
+        spec.options["away_yaw"],
+    )
 
 
 def spawn_props(

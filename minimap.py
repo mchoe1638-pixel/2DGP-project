@@ -3,6 +3,7 @@
 +x가 오른쪽, +y가 위쪽이다. 세로로는 지도 전체를, 가로로는 플레이어 둘레 몇 칸만 보인다.
 벽은 레이캐스터와 같은 단색, 바닥과 계단은 미니맵 색으로 칠한다. 바닥은 낮을수록 어둡고,
 계단은 한 칸 걸러 밝은 줄무늬다. 줄마다 같은 색이 이어지는 칸은 사각형 하나로 묶어 그린다.
+에스컬레이터와 무빙워크 칸에는 태워 나르는 방향의 화살표를 그린다 (멈춘 라인은 없다).
 B(충돌 원 표시)를 켜면 플레이어와 오브젝트의 충돌 원도 그린다.
 F10(높이 디버그)을 켜면 칸을 크게 그리고, 줄마다 바닥 높이(m)를 숫자로 적는다.
 (바닥 높이는 x에 따라서만 바뀌어 줄마다 한 번이면 된다.)
@@ -70,6 +71,7 @@ class Minimap:
         show_heights면 칸을 크게 해서 줄마다 바닥 높이를 함께 그린다."""
         view = self._view(camera.x, show_heights)
         self._draw_cells(view)
+        self._draw_arrows(view)
         if show_heights:
             self._draw_heights(view)
         for x, y, radius in objects:
@@ -114,6 +116,24 @@ class Minimap:
                     bottom + cell,
                     color,
                 )
+
+    def _draw_arrows(self, view: _View) -> None:
+        """태워 나르는 칸마다 미는 방향(+x 또는 -x)을 가리키는 꺾쇠를 그린다."""
+        grid = self.grid
+        half = view.cell // 3  # 꺾쇠의 가운데에서 끝까지(px)
+        red, green, blue = config.MINIMAP_ARROW_COLOR
+        for zone in grid.zones:
+            if zone.push == 0.0:
+                continue
+            tip = half if zone.push > 0.0 else -half
+            first = max(zone.x0 - grid.x_min, view.first)
+            last = min(zone.x1 - grid.x_min, view.first + view.cols)
+            for column in range(first, last):
+                x = view.left + (column - view.first) * view.cell + view.cell // 2
+                for cy in range(zone.y0, zone.y1):
+                    y = self._bottom + (cy - grid.y_min) * view.cell + view.cell // 2
+                    draw_line(x - tip, y + half, x + tip, y, red, green, blue)
+                    draw_line(x - tip, y - half, x + tip, y, red, green, blue)
 
     def _draw_heights(self, view: _View) -> None:
         """보이는 열마다 바닥 높이를 그 열의 가장 위 바닥 칸에 적는다."""

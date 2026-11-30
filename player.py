@@ -73,8 +73,6 @@ STEP_CYCLE = 2.0
 GAIT_WALK = "walk"
 GAIT_RUN = "run"
 GAIT_STRAIN = "strain"  # 긴장 단계(80%~)에서 움직일 때: 배를 움켜쥐고 좌우로 크게 흔들린다
-# 오르막 방향 속력(m/s)이 이보다 작으면 계단을 오르내리는 것이 아니라 옆걸음으로 친다
-SLOPE_MIN_SPEED = 0.05
 
 
 class Motion(Enum):
@@ -124,6 +122,7 @@ class Player(GameObject):
         self.state_time = 0.0  # 지금 상태가 이어진 시간(초)
         self.stun_remaining = 0.0  # 못 움직이는 남은 시간(초)
         self.slow_remaining = 0.0  # 전단지 때문에 느린 남은 시간(초)
+        self.pace_remaining = 0.0  # 동료와 보폭을 맞춰 걷는 남은 시간(초)
         self.fallen = False  # 넘어져 있는지 (멈춤이 끝나면 일어선다)
         self.eye_base = config.EYE_HEIGHT  # 흔들림을 빼고 발에서 잰 눈높이(m)
         self.step_phase = 0.0  # 걸음 위상: 한 걸음에 1씩 오르고 STEP_CYCLE에서 0으로 돌아간다
@@ -244,6 +243,9 @@ class Player(GameObject):
         top *= self._stair_speed_factor()
         if self.is_slowed:
             top *= config.FLYER_SPEED_MULT
+        # 동료의 보폭은 걸을 때만 따른다. 달리면 느려지지 않아야 떨쳐 낼 수 있다
+        if self.pace_remaining > 0.0 and not self.wants_to_run():
+            top *= config.COWORKER_SLOW_MULT
         return top
 
     def gauge_multiplier(self) -> float:
@@ -256,7 +258,7 @@ class Player(GameObject):
         if uphill is None:
             return 0
         toward = self.vx * uphill[0] + self.vy * uphill[1]  # 오르막 쪽 속력(m/s)
-        if abs(toward) < SLOPE_MIN_SPEED:
+        if abs(toward) < config.SLOPE_MIN_SPEED:
             return 0
         return 1 if toward > 0.0 else -1
 
@@ -310,6 +312,7 @@ class Player(GameObject):
 
     def _tick_timers(self, dt: float) -> None:
         self.slow_remaining = max(0.0, self.slow_remaining - dt)
+        self.pace_remaining = max(0.0, self.pace_remaining - dt)
         self.shake_remaining = max(0.0, self.shake_remaining - dt)
         self.speech_remaining = max(0.0, self.speech_remaining - dt)
 
@@ -503,6 +506,14 @@ class Player(GameObject):
     def slow(self, duration: float) -> None:
         """duration초 동안 최고 속도를 FLYER_SPEED_MULT배로 줄인다. 이미 느리면 더 긴 쪽을 따른다."""
         self.slow_remaining = max(self.slow_remaining, duration)
+
+    def keep_pace(self, duration: float) -> None:
+        """duration초 동안 옆 사람과 보폭을 맞춘다: 걸을 때만 COWORKER_SLOW_MULT배로 느려진다."""
+        self.pace_remaining = duration
+
+    def drop_pace(self) -> None:
+        """맞추던 보폭을 그만둔다 (옆 사람이 떠났을 때)."""
+        self.pace_remaining = 0.0
 
     def say(self, text: str, duration: float) -> None:
         """말풍선에 text를 duration초 동안 띄운다. 먼저 뜬 글은 덮인다."""

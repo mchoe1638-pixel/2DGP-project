@@ -10,6 +10,10 @@
 (기둥·벤치만 비껴 간다).
 아이템(숨·껌·지름길)은 닿으면 먹는다. 개찰구의 닫힌 칸은 낮은 벽처럼 막지만 뛰어넘을 수 있다.
 지름길을 먹으면 화면이 하얗게 번쩍이고, 가장 하얄 때 플레이어가 샛길 끝으로 옮겨진다.
+가림막 같은 바닥 장식은 그림이 있을 때만 세운다. 가짜 골인이 있는 스테이지는 FakeGoal이 그 사건을
+맡고, 셔터가 열리면 여기서 지도를 갈아 끼운다.
+
+스테이지 번호는 prepare_stage로 정하고, 바꾸기 전까지는 다시 하기에도 이어진다.
 
 마우스: 화면에 들어오거나 다시 돌아오면 상대 모드로 잡아 커서를 숨기고, 나가거나 멈추면 풀어 준다.
 움직인 양은 매 프레임 한 번 읽는다 (MOUSEMOTION 이벤트는 쓰지 않는다).
@@ -21,7 +25,7 @@
 ESC → 일시정지(pause_mode: ESC 계속, Q 타이틀), 창 닫기 → 종료.
 디버그 키 (화면에는 켜졌다는 표시를 하지 않는다): F1~F4 게이지를 평온·땀·긴장·한계 단계 시작 값으로,
 G 게이지 정지, B 충돌 원 표시(미니맵), M 미니맵, F5 광선 띠 폭 바꾸기, F6 머리 흔들림 켜기/끄기,
-F7 평균 FPS를 콘솔에,
+F7 평균 FPS를 콘솔에, F9 다음 스테이지 처음으로(마지막 다음은 첫 스테이지),
 F10 높이 디버그(미니맵에 바닥 높이, 화면에 계단 가림선).
 나머지 키는 InputState가 받아 두고 플레이어가 읽는다 (골인한 뒤에는 받지 않는다).
 
@@ -30,6 +34,9 @@ F10 높이 디버그(미니맵에 바닥 높이, 화면에 계단 가림선).
 인트로가 끝나고 들어올 때만 화면이 검정에서 서서히 밝아지며 시작한다 (intro_mode가 prepare_fade_in으로 예약한다).
 """
 
+import dataclasses
+import logging
+import sys
 from collections.abc import Sequence
 from functools import partial
 
@@ -44,6 +51,7 @@ from pico2d import (
     SDLK_F5,
     SDLK_F6,
     SDLK_F7,
+    SDLK_F9,
     SDLK_F10,
     Event,
     SDLK_b,
@@ -66,7 +74,9 @@ import prop
 import result_mode  # 위와 같은 이유로 안전하다
 import sound
 import spawner
+import stage_data
 from camera import Camera
+from fake_goal import FakeGoal
 from fps_meter import FpsMeter
 from game_object import Billboard
 from gauge import Gauge, GaugeStage
@@ -80,7 +90,7 @@ from stage import Stage, build_stage
 from util import clamp
 from viewmodel import Viewmodel
 
-STAGE_NUMBER = 2  # 3주차에는 스테이지 2만 있다
+_log = logging.getLogger(__name__)
 
 # 디버그 키: F1~F4는 게이지를 평온·땀·긴장·한계 단계의 시작 값으로 옮긴다 (값은 config의 경계값에서 따온다)
 DEBUG_GAUGE_VALUES = {
@@ -95,6 +105,7 @@ DEBUG_MINIMAP_KEY = SDLK_m  # 미니맵 켜기/끄기
 DEBUG_STRIP_KEY = SDLK_F5  # 광선 띠 폭 바꾸기
 DEBUG_HEAD_BOB_KEY = SDLK_F6  # 머리 흔들림 켜기/끄기
 DEBUG_FPS_KEY = SDLK_F7  # 평균 FPS 기록 켜기/끄기
+DEBUG_NEXT_STAGE_KEY = SDLK_F9  # 다음 스테이지 처음으로
 DEBUG_HEIGHT_KEY = SDLK_F10  # 높이 디버그 켜기/끄기
 DEBUG_KEYS = frozenset(
     {
@@ -105,6 +116,7 @@ DEBUG_KEYS = frozenset(
         DEBUG_STRIP_KEY,
         DEBUG_HEAD_BOB_KEY,
         DEBUG_FPS_KEY,
+        DEBUG_NEXT_STAGE_KEY,
         DEBUG_HEIGHT_KEY,
     }
 )
@@ -118,6 +130,7 @@ hud: Hud
 controls: InputState
 raycaster: Raycaster
 minimap: Minimap
+stage_number = 1  # 다음 init()에서 만들 스테이지. prepare_stage와 F9가 바꾼다
 fps_meter = FpsMeter()  # 다시 하기를 눌러도 켜 둔 상태가 이어진다
 head_bob_enabled = config.HEAD_BOB_ENABLED  # 머리 흔들림. F6으로 바꾼 값이 다시 하기에도 이어진다
 elapsed = 0.0  # 이번 판에서 달린 시간(초). 골인한 뒤에는 흐르지 않는다
@@ -162,6 +175,12 @@ def start_fade_in() -> None:
     pending_fade_in = 0.0
 
 
+def prepare_stage(number: int) -> None:
+    """다음 init()에서 만들 스테이지를 정한다. 다시 바꾸기 전까지는 다시 하기에도 이어진다."""
+    global stage_number
+    stage_number = number
+
+
 # ---------------------------------------------------------------- 모드 함수
 def init() -> None:
     global stage, camera, gauge, player, viewmodel, hud, controls, raycaster, minimap
@@ -176,7 +195,7 @@ def init() -> None:
     warp_left = 0.0
     warp_destination = None
     start_fade_in()
-    stage = build_stage(STAGE_NUMBER)
+    stage = build_stage(stage_number)
     camera = Camera(*stage.player_start)
     gauge = Gauge(stage.base_rate)
     gauge.on_stage_change(switch_music)
@@ -194,6 +213,8 @@ def init() -> None:
     place_items()
     place_gates()
     place_pedestrians(place_props())
+    place_standing_deco()
+    place_fake_goal()
     sound.play_bgm(music_for(gauge.stage))
     input_state.set_mouse_captured(True)
     fps_meter.restart()
@@ -256,6 +277,38 @@ def place_pedestrians(blockers: Sequence[prop.SolidProp]) -> None:
         game_world.add_object(walker, game_world.LAYER_PROP)
 
 
+def place_standing_deco() -> None:
+    """바닥에 세우는 장식(멈춘 에스컬레이터의 가림막·청소 안내판)을 세운다.
+
+    몸이 없어 충돌 쌍은 맺지 않고, 그림이 없는 장식은 생략한다.
+    """
+    for spec in stage.standing_deco:
+        board = prop.standing_prop(spec, stage)
+        if board is not None:
+            game_world.add_object(board, game_world.LAYER_PROP)
+
+
+def place_fake_goal() -> None:
+    """가짜 골인이 있는 스테이지면 그 사건을 맡을 오브젝트를 세운다 (HUD를 만든 뒤에)."""
+    if stage.fake_goal is not None:
+        watcher = FakeGoal(stage, player, hud, open_shutter)
+        game_world.add_object(watcher, game_world.LAYER_FX)
+
+
+def open_shutter() -> None:
+    """셔터가 열린 지도로 갈아 끼운다. 지도를 미리 계산해 둔 레이캐스터와 미니맵도 새로 맞춘다.
+
+    사람과 아이템은 player.stage의 지도를 읽으므로 플레이어의 스테이지만 바꿔 주면 된다.
+    """
+    global stage, minimap
+    if stage.shutter_open_grid is None:
+        raise ValueError(f"스테이지 {stage.number}에는 셔터를 연 지도가 없습니다.")
+    stage = dataclasses.replace(stage, grid=stage.shutter_open_grid)
+    player.stage = stage
+    raycaster.set_grid(stage.grid)
+    minimap = Minimap(stage.grid)
+
+
 def silence_music() -> None:
     """배경음과 심장박동을 멈춘다. 이미 울리기 시작한 효과음(성공·실패음 포함)은 끝까지 울린다."""
     sound.stop_bgm()
@@ -287,6 +340,13 @@ def toggle_head_bob() -> None:
     player.head_bob = head_bob_enabled
 
 
+def skip_to_next_stage() -> None:
+    """F9: 다음 스테이지를 처음부터 연다 (마지막 스테이지 다음은 첫 스테이지)."""
+    prepare_stage(stage_data.next_stage_number(stage_number))
+    _log.info("F9: 스테이지 %d로 건너뜁니다.", stage_number)
+    game_framework.change_mode(sys.modules[__name__])
+
+
 def handle_debug_key(key: int) -> None:
     """디버그 키 하나를 처리한다 (어떤 키가 무엇인지는 모듈 설명 참고)."""
     global show_bb, show_minimap, show_heights
@@ -302,6 +362,8 @@ def handle_debug_key(key: int) -> None:
         toggle_head_bob()
     elif key == DEBUG_FPS_KEY:
         fps_meter.toggle()
+    elif key == DEBUG_NEXT_STAGE_KEY:
+        skip_to_next_stage()
     elif key == DEBUG_FREEZE_KEY:
         gauge.toggle_debug_freeze()
     else:
@@ -323,15 +385,18 @@ def handle_events() -> None:
     depth = len(game_framework.stack)
     for event in get_events():
         handle_event(event)
-        if len(game_framework.stack) != depth:
-            # 일시정지가 쌓였다: ESC를 연달아 받아도 한 번만 쌓이도록 남은 입력은 버린다
+        restarted = event.type == SDL_KEYDOWN and event.key == DEBUG_NEXT_STAGE_KEY
+        if restarted or len(game_framework.stack) != depth:
+            # 일시정지가 쌓였거나 새 판이 열렸다: ESC를 연달아 받아도 한 번만 쌓이고,
+            # 새 판이 앞 판의 입력을 받지 않도록 남은 입력은 버린다
             return
 
 
 # ---------------------------------------------------------------- 판 진행
 def finish_run(cleared: bool) -> None:
     """이번 판의 결과를 정해 결과 화면으로 넘어간다."""
-    result_mode.prepare(result_mode.RunResult(cleared, elapsed, gauge.value))
+    result = result_mode.RunResult(cleared, elapsed, gauge.value, stage.number)
+    result_mode.prepare(result)
     game_framework.change_mode(result_mode)
 
 
@@ -457,7 +522,7 @@ def draw_scene() -> None:
 
     일시정지 화면도 이 장면을 깔고 그 위에 어둠을 얹는다 (캔버스 비우기와 내보내기는 부르는 쪽이 한다).
     """
-    raycaster.render(camera, floor_color())
+    raycaster.render(camera, floor_color(), elapsed)
     raycaster.draw_billboards(camera, billboards())
     if show_heights:
         raycaster.draw_occlusion_marks()

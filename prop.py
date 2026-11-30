@@ -6,14 +6,19 @@
 막는 장식(SolidProp)은 그림이 늘 보는 쪽을 향하는 판이라, 어느 쪽에서 다가가도 같게 막히도록
 바닥에 선 원기둥 하나로 막는다 (config.SOLID_PROP_COLLIDERS: 반지름과 높이). 플레이어는 벽처럼
 막혀 밀려 나오고 (넘어지지도 멈추지도 않는다), 낮은 벤치는 점프로 넘을 수 있다.
+
+바닥에 세우는 장식(StandingDecoSpec: 가림막·청소 안내판)은 몸이 없어 지나갈 수 있고, 그림이
+없으면 세우지 않는다.
 """
+
+from collections.abc import Callable
 
 import config
 import resource
 from game_object import Billboard, Cylinder, GameObject, natural_height
 from player import Player
 from resource import Sprite, SpriteLookup
-from stage import DecoSpec, Stage
+from stage import DecoSpec, Stage, StandingDecoSpec
 from stage_data import WALL_LEFT
 from util import separation
 
@@ -79,3 +84,15 @@ def deco_prop(
         z = stage.grid.floor_at(spec.x, y) + config.DECO_SIGN_Z
         return Prop(lookup(spec.sprite), spec.x, y, z)
     raise ValueError(f"알 수 없는 장식 자리: {spec.place}")
+
+
+def standing_prop(
+    spec: StandingDecoSpec,
+    stage: Stage,
+    lookup: Callable[[str], Sprite | None] = resource.find_new_sprite,
+) -> Prop | None:
+    """바닥에 세우는 장식 한 줄을 그 자리 바닥에 선 장식으로 바꾼다. 그림이 없으면 None."""
+    sprite = lookup(spec.sprite)
+    if sprite is None:
+        return None
+    return Prop(sprite, spec.x, spec.y, stage.grid.floor_at(spec.x, spec.y))
