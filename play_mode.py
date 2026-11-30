@@ -73,7 +73,7 @@ from gauge import Gauge, GaugeStage
 from hud import Hud
 from input_state import InputState
 from minimap import Circle, Minimap
-from obstacle import PLAYER_OBSTACLE, Boss
+from obstacle import PLAYER_OBSTACLE, Npc
 from player import Player
 from raycaster import Color, Raycaster
 from stage import Stage, build_stage
@@ -189,8 +189,8 @@ def init() -> None:
     game_world.add_object(player, game_world.LAYER_PLAYER)
     for spec in stage.deco:
         game_world.add_object(prop.deco_prop(spec, stage), game_world.LAYER_PROP)
-    bosses = place_obstacles()
-    hud = Hud(stage, gauge, player, camera, bosses)  # 상사가 서 있어야 경고를 띄울 수 있다
+    npcs = place_obstacles()
+    hud = Hud(stage, gauge, player, camera, npcs)  # 사람들이 서 있어야 경고·말풍선을 띄운다
     place_items()
     place_gates()
     place_pedestrians(place_props())
@@ -199,20 +199,20 @@ def init() -> None:
     fps_meter.restart()
 
 
-def place_obstacles() -> list[Boss]:
+def place_obstacles() -> list[Npc]:
     """스테이지의 장애물을 월드에 세우고, 플레이어와 부딪히는 쌍으로 맺는다.
 
     플레이어는 왼쪽 목록에 한 번만 넣고, 장애물은 하나씩 오른쪽 목록에 넣는다.
-    HUD가 화면 밖 경고와 말풍선을 띄울 수 있게 상사들을 돌려준다.
+    HUD가 화면 밖 경고와 말풍선을 띄울 수 있게 말을 거는 사람(Npc)들을 돌려준다.
     """
     game_world.add_collision_pair(PLAYER_OBSTACLE, player, None)
-    bosses: list[Boss] = []
+    npcs: list[Npc] = []
     for obj in spawner.spawn_obstacles(stage, player):
         game_world.add_object(obj, game_world.LAYER_OBSTACLE)
         game_world.add_collision_pair(PLAYER_OBSTACLE, None, obj)
-        if isinstance(obj, Boss):
-            bosses.append(obj)
-    return bosses
+        if isinstance(obj, Npc):
+            npcs.append(obj)
+    return npcs
 
 
 def place_items() -> None:

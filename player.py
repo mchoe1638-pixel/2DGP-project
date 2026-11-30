@@ -25,6 +25,15 @@
 - 오르는 중에 넘어지면 STAIR_FALL_BACK_TIME 동안 오르막 반대로 STAIR_FALL_BACK만큼 굴러떨어지고,
   화면이 흔들리며 말풍선(STAIR_FALL_TEXT)이 뜬다.
 
+에스컬레이터·무빙워크
+- 땅에 서 있으면 칸의 속도(push)만큼 실려 간다. push는 내 속도 v에 더하지 않아, 손을 떼면 v는 0이 되고
+  실려 가기만 한다. 내려오는 에스컬레이터를 거슬러 오르면 실제로는 v - ESC_PUSH로 움직인다.
+- 부딪히면 넘어지는지는 |v + push|로 본다: 흐름을 따라 걷기만 해도 넘어진다.
+- 계단 감속·게이지 배율은 없다 (멈춘 에스컬레이터는 계단이다).
+- 내 발로 ESC_ANNOUNCE_SPEED보다 빨리 새 칸에 들어서면 안내 방송이 말풍선으로 뜬다 (conveyor.Announcer).
+
+말풍선: say()로 부탁한 글이 정한 시간 동안 뜬다 (그리는 일은 hud.py). 뒤에 한 말이 앞의 말을 덮는다.
+
 상태: 서기(IDLE) < IDLE_SPEED_MAX ≤ 걷기(WALK) < RUN_SPEED_MIN ≤ 달리기(RUN),
 그리고 공중(AIR)과 멈춤(STUNNED).
 멈춤(stun) 동안은 움직이지 못한다. 넘어짐(fall)은 멈춤에 게이지·소리가 더해지고, 눈이 바닥 가까이로 내려갔다가
@@ -44,6 +53,7 @@ import config
 import game_framework
 import sound
 from camera import Camera
+from conveyor import Announcer
 from game_object import Cylinder, GameObject
 from gauge import Gauge, GaugeStage
 from input_state import InputState
@@ -129,7 +139,10 @@ class Player(GameObject):
         self.tumble_remaining = 0.0  # 계단에서 굴러떨어지는 남은 시간(초)
         self.tumble_dir = (0.0, 0.0)  # 굴러떨어지는 방향 (오르막의 반대)
         self.shake_remaining = 0.0  # 화면이 흔들리는 남은 시간(초)
-        self.shout_remaining = 0.0  # 굴러떨어질 때 말풍선이 떠 있는 남은 시간(초)
+        self.shake_duration = 0.0  # 지금 흔들림의 처음 길이(초): 남은 비율만큼 약해진다
+        self.speech_text = ""  # say()로 띄운 말풍선 글
+        self.speech_remaining = 0.0  # 그 말풍선이 떠 있는 남은 시간(초)
+        self.announcer = Announcer()  # 에스컬레이터·무빙워크 안내 방송
         self._place_camera()
 
     # ------------------------------------------------------------ 상태 읽기
@@ -163,12 +176,24 @@ class Player(GameObject):
 
     @property
     def falls_on_impact(self) -> bool:
-        """지금 속도로 장애물에 부딪히면 넘어지는지: 수평 속력이 FALL_SPEED 이상이면 그렇다.
+        """지금 장애물에 부딪히면 넘어지는지: 바닥에 대한 속력 |v + push|가 FALL_SPEED 이상이면 그렇다.
 
         SHIFT를 누르고 있는지는 보지 않는다 (손을 뗐어도 아직 빠르면 넘어진다: 관성이 곧 위험이다).
         멈춤(stun)과 밀림(push)은 속도를 0으로 만들므로, 부딪힌 순간 효과를 걸기 전에 읽어 둬야 한다.
         """
-        return self.speed >= config.FALL_SPEED
+        push_x, push_y = self.ground_push()
+        return math.hypot(self.vx + push_x, self.vy + push_y) >= config.FALL_SPEED
+
+    def ground_push(self) -> tuple[float, float]:
+        """발밑의 에스컬레이터·무빙워크가 나르는 속도(m/s). 떠 있거나 보통 바닥이면 (0, 0)."""
+        if not self.grounded:
+            return (0.0, 0.0)
+        return self.stage.grid.push_at(self.x, self.y)
+
+    @property
+    def speech_line(self) -> str | None:
+        """지금 띄울 내 말풍선 글 (없으면 None)."""
+        return self.speech_text if self.speech_remaining > 0.0 else None
 
     def gait(self) -> str | None:
         """머리 흔들림에 쓸 걸음걸이 (GAIT_*). 땅에서 걷거나 달리는 중이 아니면 None."""
@@ -263,8 +288,10 @@ class Player(GameObject):
         self._steer(dt)
         self._try_jump()
         self._move(dt)
+        self._ride(dt)
         self._tumble(dt)
         self._settle(dt)
+        self._announce()
         climbing = self._slope() > 0
         self.climbing_dir = (
             self.stage.grid.stair_dir_at(self.x, self.y) if climbing else None
@@ -284,7 +311,7 @@ class Player(GameObject):
     def _tick_timers(self, dt: float) -> None:
         self.slow_remaining = max(0.0, self.slow_remaining - dt)
         self.shake_remaining = max(0.0, self.shake_remaining - dt)
-        self.shout_remaining = max(0.0, self.shout_remaining - dt)
+        self.speech_remaining = max(0.0, self.speech_remaining - dt)
 
     def _steer(self, dt: float) -> None:
         """입력과 최고 속도로 정한 목표 속도 쪽으로 수평 속도를 옮긴다."""
@@ -340,6 +367,25 @@ class Player(GameObject):
             self.vx = 0.0
         if moved.hit_y:
             self.vy = 0.0
+
+    def _ride(self, dt: float) -> None:
+        """에스컬레이터·무빙워크에 서 있으면 실려 간다. 벽에 막혀도 내 속도 v는 그대로다."""
+        push_x, push_y = self.ground_push()
+        if push_x == 0.0 and push_y == 0.0:
+            return
+        moved = self.stage.grid.move_and_slide(
+            self.x, self.y, push_x * dt, push_y * dt, config.PLAYER_RADIUS
+        )
+        self.x, self.y = moved.x, moved.y
+
+    def _announce(self) -> None:
+        """에스컬레이터·무빙워크를 걷거나 뛰면 안내 방송을 띄우고 경고음을 낸다 (벌칙 없음)."""
+        if not self.grounded:
+            return
+        line = self.announcer.check(self.stage.grid, self.x, self.y, self.speed)
+        if line is not None:
+            self.say(line, config.ESC_ANNOUNCE_TIME)
+            sound.play_sfx(sound.WARNING)
 
     def _tumble(self, dt: float) -> None:
         """계단에서 굴러떨어지는 중이면 오르막 반대쪽으로 밀려 내려간다 (벽에는 막힌다)."""
@@ -439,11 +485,11 @@ class Player(GameObject):
         self.camera.place(self.x, self.y, eye_z, self._shake_offset())
 
     def _shake_offset(self) -> float:
-        """굴러떨어질 때 화면을 위아래로 흔드는 크기(px). STAIR_SHAKE_TIME 동안 점점 줄어든다."""
+        """화면을 위아래로 흔드는 크기(px). shake()로 정한 시간 동안 점점 줄어든다."""
         if self.shake_remaining <= 0.0:
             return 0.0
-        fade = self.shake_remaining / config.STAIR_SHAKE_TIME
-        elapsed = config.STAIR_SHAKE_TIME - self.shake_remaining
+        fade = self.shake_remaining / self.shake_duration
+        elapsed = self.shake_duration - self.shake_remaining
         wave = math.cos(2.0 * math.pi * config.SCREEN_SHAKE_HZ * elapsed)
         return config.SCREEN_SHAKE_PX * fade * wave
 
@@ -457,6 +503,17 @@ class Player(GameObject):
     def slow(self, duration: float) -> None:
         """duration초 동안 최고 속도를 FLYER_SPEED_MULT배로 줄인다. 이미 느리면 더 긴 쪽을 따른다."""
         self.slow_remaining = max(self.slow_remaining, duration)
+
+    def say(self, text: str, duration: float) -> None:
+        """말풍선에 text를 duration초 동안 띄운다. 먼저 뜬 글은 덮인다."""
+        self.speech_text = text
+        self.speech_remaining = duration
+
+    def shake(self, duration: float) -> None:
+        """duration초 동안 화면을 흔든다. 이미 더 오래 흔들리는 중이면 그대로 둔다."""
+        if duration > self.shake_remaining:
+            self.shake_remaining = duration
+            self.shake_duration = duration
 
     def push(self, direction_x: float, direction_y: float, distance: float) -> None:
         """(direction_x, direction_y) 방향으로 distance(m)만큼 떠민다.
@@ -522,8 +579,8 @@ class Player(GameObject):
     def _start_tumble(self, uphill: tuple[float, float]) -> None:
         self.tumble_dir = (-uphill[0], -uphill[1])
         self.tumble_remaining = config.STAIR_FALL_BACK_TIME
-        self.shake_remaining = config.STAIR_SHAKE_TIME
-        self.shout_remaining = config.STAIR_FALL_TEXT_TIME
+        self.shake(config.STAIR_SHAKE_TIME)
+        self.say(config.STAIR_FALL_TEXT, config.STAIR_FALL_TEXT_TIME)
 
     def halt(self) -> None:
         """그 자리에 선다 (골인했을 때: 미끄러져 문에 부딪히지 않게). 떠 있으면 그대로 내려온다."""

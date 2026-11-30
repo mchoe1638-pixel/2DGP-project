@@ -13,6 +13,13 @@ TOURIST = "tourist"  # 관광객: 길을 묻는다 (멈춤)
 FLYER = "flyer"  # 전단지 나눔이: 느려짐
 BOSS = "boss"  # 상사: 경고 뒤 걸어와 붙잡는다
 CROWD = "crowd"  # 인파: 통로를 가로막고, 주기적으로 한 자리가 비켜선다
+FRIEND = "friend"  # 친구: 알아보고 달려와 수다를 건다
+STAFF = "staff"  # 역무원: 개찰구를 지켜보다가 뛰어넘으면 붙잡는다
+COWORKER = "coworker"  # 동료: 옆에 붙어 함께 걷는다
+HELP_SEEKER = "help_seeker"  # 도움을 청하는 사람: 앞에 멈춰 서면 돕는다
+PHONE_WALKER = "phone_walker"  # 휴대전화를 보며 걷는 사람: 갑자기 방향을 바꾼다
+CART_GRANNY = "cart_granny"  # 수레를 끄는 어르신: 좁은 통로를 천천히 막는다
+ESC_STANDER = "esc_stander"  # 에스컬레이터에 서서 타는 사람
 
 BREATH = "breath"  # 심호흡: 게이지를 덜어 낸다
 GUM = "gum"  # 껌: 잠깐 게이지 상승을 붙잡는다
@@ -27,6 +34,12 @@ WALL_LEFT = "wall_left"  # 장식을 왼벽에 붙인다
 
 TEX_WALL_SIGN_WC = "tex_wall_sign_wc"  # 화장실 안내 표지판 벽
 TEX_DOOR_WC = "tex_door_wc"  # 골인 문
+TEX_DOOR_WC_CLEANING = "tex_door_wc_cleaning"  # 청소 중인 가짜 골인 문
+TEX_WC_TILE = "tex_wc_tile"  # 화장실 타일 벽 (골인 벽)
+TEX_SHUTTER = "tex_shutter"  # 가짜 골인 뒤에 열리는 셔터
+
+PROP_ESC_CLOSED = "prop_esc_closed"  # 멈춘 에스컬레이터 입구의 가림막 (지나갈 수 있다)
+PROP_CLEANING_SIGN = "prop_cleaning_sign"  # 청소 중 안내판 (지나갈 수 있다)
 
 # ---------------------------------------------------------------- 스테이지 2
 STAGE2: dict[str, Any] = {

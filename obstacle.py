@@ -34,13 +34,11 @@ class Npc(GameObject):
         self,
         x: float,
         y: float,
-        grid: MapGrid,
         player: Player,
         sprite_lookup: SpriteLookup = resource.get_sprite,
     ) -> None:
         self.x = float(x)
         self.y = float(y)
-        self.grid = grid
         self.player = player
         self.active = True  # 아직 부딪히지 않았다 (충돌 원기둥이 켜져 있다)
         self.alpha = 1.0
@@ -51,6 +49,29 @@ class Npc(GameObject):
         self._leave_delay = 0.0  # 걸어 나가기 전에 더 기다릴 시간(초)
         self._leave_dir = (1.0, 0.0)  # 걸어 나가는 방향: 닿은 순간 플레이어에게서 먼 쪽
         self._walked = 0.0  # 걸어 나가기 시작한 뒤 흐른 시간(초). 투명해지는 데 쓴다
+        self._line = ""  # 말풍선에 띄우는 대사
+        self._line_time = 0.0  # 그 대사가 남은 시간(초)
+
+    @property
+    def grid(self) -> MapGrid:
+        """지금 쓰는 격자 지도. 셔터가 열리면 스테이지의 지도가 바뀌므로 그때마다 읽는다."""
+        return self.player.stage.grid
+
+    # ------------------------------------------------------------ HUD가 보는 상태
+    def say(self, line: str, duration: float) -> None:
+        """duration초 동안 말풍선에 line을 띄운다."""
+        self._line = line
+        self._line_time = duration
+
+    @property
+    def speech_line(self) -> str | None:
+        """지금 말풍선에 띄울 대사. 말하고 있지 않으면 None."""
+        return self._line if self._line_time > 0.0 else None
+
+    @property
+    def is_alerting(self) -> bool:
+        """화면 밖에 있어도 어느 쪽인지 알려야 하는 동안인지 (종류마다 덮어쓴다)."""
+        return False
 
     # ------------------------------------------------------------ 충돌
     def floor_z(self) -> float:
@@ -112,6 +133,7 @@ class Npc(GameObject):
         """서 있는 동안 하는 일 (종류마다 덮어쓴다)."""
 
     def step(self, dt: float) -> None:
+        self._line_time = max(0.0, self._line_time - dt)
         self.frame = self._body.next_frame(self.frame, dt)
         if self._leaving:
             self._walk_off(dt)
@@ -171,11 +193,10 @@ class Tourist(Npc):
         self,
         x: float,
         y: float,
-        grid: MapGrid,
         player: Player,
         sprite_lookup: SpriteLookup = resource.get_sprite,
     ) -> None:
-        super().__init__(x, y, grid, player, sprite_lookup)
+        super().__init__(x, y, player, sprite_lookup)
         self._home_y = self.y
         self._side = 1.0  # 서성이는 방향: +1은 +y(왼쪽), -1은 -y(오른쪽)
         self._question = resource.find_sprite("fx_question", NO_MARKER)
@@ -227,8 +248,8 @@ class BossPhase(Enum):
 class Boss(Npc):
     """경고("!") 뒤 걸어와서 붙잡는다: 플레이어는 멈추고 게이지가 오르고, 상사는 말이 끝나면 떠난다.
 
-    대사 말풍선과 화면 밖 경고("!")는 화면에 붙는 HUD가 그리므로, 여기서는 소리(BOSS_TALK)만 내고
-    HUD가 볼 상태만 is_alerting·is_speaking으로 알린다.
+    대사 말풍선과 화면 밖 경고("!")는 화면에 붙는 HUD가 그리므로, 여기서는 소리(BOSS_TALK)를 내고
+    HUD가 볼 상태만 speech_line·is_alerting으로 알린다.
     """
 
     sheet = "npc_boss_front"
@@ -237,11 +258,10 @@ class Boss(Npc):
         self,
         x: float,
         y: float,
-        grid: MapGrid,
         player: Player,
         sprite_lookup: SpriteLookup = resource.get_sprite,
     ) -> None:
-        super().__init__(x, y, grid, player, sprite_lookup)
+        super().__init__(x, y, player, sprite_lookup)
         self.phase = BossPhase.WAIT
         self._warn_time = 0.0  # 경고("!")가 뜬 뒤 흐른 시간(초)
         self._exclaim = resource.find_sprite("fx_exclaim", NO_MARKER)
@@ -251,6 +271,7 @@ class Boss(Npc):
         player.stun(config.BOSS_STOP_TIME)
         player.gauge.add(config.BOSS_GAUGE_ADD)
         sound.play_sfx(sound.BOSS_TALK)
+        self.say(config.BOSS_SPEECH_TEXT, config.BOSS_STOP_TIME)
         self.leave(config.BOSS_STOP_TIME)
 
     def behave(self, dt: float) -> None:
@@ -292,8 +313,3 @@ class Boss(Npc):
     def is_alerting(self) -> bool:
         """경고했거나 걸어오는 중인지: 화면 밖에 있어도 플레이어가 어느 쪽인지 알아야 하는 동안이다."""
         return self.phase in (BossPhase.WARN, BossPhase.WALK)
-
-    @property
-    def is_speaking(self) -> bool:
-        """붙잡고 잔소리하는 중인지 (BOSS_STOP_TIME이 지나 걸어 나가기 시작하면 아니다)."""
-        return self.phase is BossPhase.TALK and self._leave_delay > 0.0

@@ -5,6 +5,7 @@
 
 from collections.abc import Sequence
 
+import config
 import crowd
 import gate
 import item
@@ -52,17 +53,16 @@ def spawn_obstacle(
 ) -> list[GameObject]:
     """장애물 한 줄(spec)을 오브젝트로 만든다. 인파는 시계와 여러 사람이라 목록으로 돌려준다."""
     if spec.kind == stage_data.CROWD:
-        # 인파는 그 x의 통로 폭 전체를 막는다 (y를 따로 정하지 않는다)
+        # 폭(y_range)을 적지 않은 인파는 그 x의 통로 폭 전체를 막는다
         segment = stage.segment_at(spec.x)
-        return crowd.make_crowd(
-            spec.x, segment.y0, segment.y1, spec.count, player, sprite_lookup
-        )
+        low, high = spec.y_range or (segment.y0, segment.y1)
+        return crowd.make_crowd(spec.x, low, high, spec.count, player, sprite_lookup)
     npc_class = _SINGLES.get(spec.kind)
     if npc_class is None:
         raise ValueError(f"알 수 없는 장애물: {spec.kind}")
     if spec.y is None:
         raise ValueError(f"{spec.kind}에는 y 위치가 있어야 합니다: x = {spec.x}")
-    return [npc_class(spec.x, spec.y, stage.grid, player, sprite_lookup)]
+    return [npc_class(spec.x, spec.y, player, sprite_lookup)]
 
 
 def spawn_props(
@@ -85,9 +85,7 @@ def spawn_pedestrians(
     blockers(기둥·벤치)는 행인도 몸으로 비껴 가므로 걷는 사람마다 알려 준다.
     """
     return [
-        pedestrian.Pedestrian(
-            spec.name, spec.x, spec.y, stage.grid, player, index, blockers
-        )
+        pedestrian.Pedestrian(spec.name, spec.x, spec.y, player, index, blockers)
         for index, spec in enumerate(stage.pedestrians)
     ]
 
@@ -111,15 +109,12 @@ def spawn_item(
     warp: item.Warp,
     sprite_lookup: SpriteLookup = resource.get_sprite,
 ) -> item.Item:
-    """아이템 한 줄(spec)을 오브젝트로 만든다. 지름길은 y를 적지 않으면 옆 통로 입구 한가운데에 선다."""
+    """아이템 한 줄(spec)을 오브젝트로 만든다. 지름길의 자리와 보낼 곳은 shortcut_spot이 정한다."""
     is_high = spec.height == stage_data.ITEM_HIGH
     if spec.kind == stage_data.SHORTCUT:
-        passage = stage.side_passage
-        if passage is None:
-            raise ValueError(f"지름길에는 옆 통로가 있어야 합니다: x = {spec.x}")
-        y = passage.center_y if spec.y is None else spec.y
+        y, landing = shortcut_spot(spec, stage)
         return item.Shortcut(
-            spec.x, y, is_high, player, passage.exit_point, warp, sprite_lookup
+            spec.x, y, is_high, player, landing, warp, sprite_lookup
         )
     item_class = _ITEM_CLASSES.get(spec.kind)
     if item_class is None:
@@ -127,6 +122,34 @@ def spawn_item(
     if spec.y is None:
         raise ValueError(f"{spec.kind}에는 y 위치가 있어야 합니다: x = {spec.x}")
     return item_class(spec.x, spec.y, is_high, player, sprite_lookup)
+
+
+def shortcut_spot(spec: ItemSpec, stage: Stage) -> tuple[float, tuple[float, float]]:
+    """지름길 아이템이 설 y와, 먹은 플레이어를 내려놓을 (x, y).
+
+    옆 통로가 있으면 그 입구에 서서 통로 끝으로 보낸다. 없으면 통로 한가운데에 서서
+    SHORTCUT_FORWARD_DIST만큼 앞으로 보낸다 (y를 적었으면 그 줄에 선다).
+    """
+    passage = stage.side_passage
+    if passage is not None:
+        y = passage.center_y if spec.y is None else spec.y
+        return y, passage.exit_point
+    y = _corridor_center(stage, spec.x) if spec.y is None else spec.y
+    return y, _landing(stage, spec.x + config.SHORTCUT_FORWARD_DIST, y)
+
+
+def _corridor_center(stage: Stage, x: float) -> float:
+    segment = stage.segment_at(x)
+    return (segment.y0 + segment.y1) / 2
+
+
+def _landing(stage: Stage, x: float, y: float) -> tuple[float, float]:
+    """(x, y)에 내려놓는다. 그 자리가 벽에 걸리면 그 x의 통로 한가운데로 옮긴다."""
+    reach = config.PLAYER_RADIUS
+    rows = range(int(y - reach), int(y + reach) + 1)
+    if any(stage.grid.is_wall(int(x), row) for row in rows):
+        return x, _corridor_center(stage, x)
+    return x, y
 
 
 def spawn_gates(

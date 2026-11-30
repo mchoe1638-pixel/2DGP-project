@@ -10,7 +10,9 @@
 - 옆 칸으로는 바닥 높이 차가 STEP_MAX 이하일 때만 넘어간다. 그보다 크면 벽처럼 막는다.
 - 벽 줄의 텍스처는 먼저 정한 구간이 이긴다. 바닥은 벽 텍스처로 덮지 않는다.
 - 그 밖의 바닥 아닌 칸은 모두 기본 벽(tex_wall_tile)이다. 통로 폭이 바뀌는 곳의 벽이 저절로 채워진다.
-- 기둥과 표지판·문 칸은 마지막에 덮어쓴다.
+- 기둥, 통로 안벽(Block: 칸막이·갈림길 가운데 벽·가림막), 표지판·문 칸 순서로 덮어쓴다.
+- 태워 나르는 구역(PushZone: 에스컬레이터·무빙워크)의 바닥 칸은 +x 방향으로 push m/s를 더한다.
+  움직이는 에스컬레이터 칸은 계단 규칙(감속·게이지·두 단 점프·구르기)에서 빠진다.
 
 지도는 만든 뒤 바뀌지 않는다. 지도 밖은 모두 벽으로 본다.
 """
@@ -24,6 +26,12 @@ import config
 FLOOR_NORMAL = "normal"
 FLOOR_STAIRS = "stairs"
 FLOOR_KINDS = (FLOOR_NORMAL, FLOOR_STAIRS)
+ZONE_ESC_UP = "esc_up"  # +x로 태워 올리는 에스컬레이터
+ZONE_ESC_DOWN = "esc_down"  # -x로 태워 내리는 에스컬레이터
+ZONE_ESC_STOP = "esc_stop"  # 멈춰 선 에스컬레이터 (계단과 같다)
+ZONE_MOVING = "moving"  # 무빙워크
+ESCALATOR_KINDS = (ZONE_ESC_UP, ZONE_ESC_DOWN, ZONE_ESC_STOP)
+ZONE_KINDS = (*ESCALATOR_KINDS, ZONE_MOVING)
 DEFAULT_WALL = "tex_wall_tile"  # 어느 구간의 벽 줄도 아닌 벽 칸, 기둥
 EMPTY = 0  # cells 값 0은 바닥, 1 이상은 textures[값 - 1] 텍스처의 벽
 EPSILON = 1e-6  # 벽면에 딱 붙은 것은 겹친 것으로 보지 않는다
@@ -76,6 +84,33 @@ class FloorArea:
 
 
 @dataclass(frozen=True)
+class Block:
+    """통로 안에 세우는 직사각형 벽 [x0, x1) × [y0, y1). 네 면 모두 texture."""
+
+    x0: int
+    x1: int
+    y0: int
+    y1: int
+    texture: str
+
+
+@dataclass(frozen=True)
+class PushZone:
+    """태워 나르는 바닥 한 줄 [x0, x1) × [y0, y1). push는 +x 방향 속도(m/s, 내려오면 음수)."""
+
+    kind: str
+    x0: int
+    x1: int
+    y0: int
+    y1: int
+    push: float
+
+    @property
+    def is_escalator(self) -> bool:
+        return self.kind in ESCALATOR_KINDS
+
+
+@dataclass(frozen=True)
 class SlideResult:
     """move_and_slide 결과: 옮겨진 위치와, 축마다 벽에 막혔는지."""
 
@@ -101,6 +136,8 @@ class MapGrid:
     column_h: tuple[float, ...]  # x 줄마다 통로 바닥 높이 (벽 칸 자리의 floor_at에 쓴다)
     column_uphill: tuple[int, ...]  # x 줄마다 계단의 오르막 방향 (Segment.uphill)
     column_top: tuple[float, ...]  # x 줄이 속한 구간의 가장 높은 바닥 (벽 위끝의 기준)
+    zones: tuple[PushZone, ...]  # 태워 나르는 구역들
+    zone_codes: bytes  # 칸이 속한 구역 번호 + 1 (구역이 아니면 0)
 
     # ------------------------------------------------------------ 칸 조회
     def _index(self, cx: int, cy: int) -> int:
@@ -133,11 +170,26 @@ class MapGrid:
         return index >= 0 and self.stairs[index] == 1
 
     def stair_dir_at(self, x: float, y: float) -> tuple[float, float] | None:
-        """계단 칸이면 오르막 방향 단위벡터 (+x 또는 -x), 아니면 None."""
-        if not self.is_stairs(x, y):
+        """계단 칸이면 오르막 방향 단위벡터 (+x 또는 -x), 아니면 None.
+
+        움직이는 에스컬레이터 칸은 계단으로 치지 않는다 (멈춘 에스컬레이터는 계단이다).
+        """
+        if not self.is_stairs(x, y) or self.push_at(x, y) != (0.0, 0.0):
             return None
         sign = self.column_uphill[math.floor(x) - self.x_min]
         return (float(sign), 0.0) if sign else None
+
+    def zone_at(self, x: float, y: float) -> PushZone | None:
+        """월드 위치 (x, y)의 칸이 속한 태워 나르는 구역. 아니면 None."""
+        index = self._index(math.floor(x), math.floor(y))
+        if index < 0 or self.zone_codes[index] == 0:
+            return None
+        return self.zones[self.zone_codes[index] - 1]
+
+    def push_at(self, x: float, y: float) -> tuple[float, float]:
+        """에스컬레이터·무빙워크 칸이 태워 나르는 속도(m/s). 아니면 (0, 0)."""
+        zone = self.zone_at(x, y)
+        return (0.0, 0.0) if zone is None else (zone.push, 0.0)
 
     def floor_at(self, x: float, y: float) -> float:
         """월드 위치 (x, y)의 바닥 높이(m). 벽 칸·지도 밖이면 그 x 줄 통로의 높이."""
@@ -233,48 +285,85 @@ def build_grid(
     extra_floors: Iterable[FloorArea] = (),
     pillars: Iterable[Cell] = (),
     overrides: Mapping[Cell, str] | None = None,
+    blocks: Iterable[Block] = (),
+    zones: Sequence[PushZone] = (),
 ) -> MapGrid:
-    """통로 구간들로 지도를 만든다. overrides는 {칸: 텍스처} (표지판·문)."""
+    """통로 구간들로 지도를 만든다.
+
+    overrides는 {칸: 텍스처} (표지판·문), blocks는 통로 안벽, zones는 태워 나르는 구역이다.
+    """
     floors = _collect_floors(segments, tuple(extra_floors))
-    walls = _wall_rows(segments, floors)
-    for cell in pillars:
-        floors.pop(cell, None)
-        walls[cell] = DEFAULT_WALL
+    walls = _place_walls(segments, floors, pillars, blocks)
     walls.update(overrides or {})
-    xs = [cx for cx, _ in floors]
-    ys = [cy for _, cy in floors]
-    x_min, x_max = min(xs) - 1, max(xs) + 1
-    y_min, y_max = min(ys) - 1, max(ys) + 1
-    width, height = x_max - x_min + 1, y_max - y_min + 1
+    x_min = min(cx for cx, _ in floors) - 1
+    y_min = min(cy for _, cy in floors) - 1
+    width = max(cx for cx, _ in floors) + 2 - x_min
+    height = max(cy for _, cy in floors) + 2 - y_min
     textures = _texture_list(walls.values())
-    cells = bytearray(width * height)
-    stairs = bytearray(width * height)
-    floor_h: list[float | None] = [None] * (width * height)
-    for gy in range(height):
-        for gx in range(width):
-            cell = (gx + x_min, gy + y_min)
-            index = gy * width + gx
-            if cell in floors:
-                kind, floor_h[index] = floors[cell]
-                stairs[index] = 1 if kind == FLOOR_STAIRS else 0
-            else:
-                cells[index] = textures.index(walls.get(cell, DEFAULT_WALL)) + 1
-    columns = range(x_min, x_max + 1)
+    spots = [
+        (gx + x_min, gy + y_min) for gy in range(height) for gx in range(width)
+    ]  # 칸 배열 순서의 칸 좌표
+    columns = range(x_min, x_min + width)
     return MapGrid(
         x_min,
         y_min,
         width,
         height,
-        bytes(cells),
-        bytes(stairs),
+        bytes(
+            0 if cell in floors else textures.index(walls.get(cell, DEFAULT_WALL)) + 1
+            for cell in spots
+        ),
+        bytes(cell in floors and floors[cell][0] == FLOOR_STAIRS for cell in spots),
         textures,
-        tuple(floor_h),
+        tuple(floors[cell][1] if cell in floors else None for cell in spots),
         tuple(_column_height(segments, cx) for cx in columns),
         tuple(
             next((s.uphill for s in segments if s.contains_x(cx)), 0) for cx in columns
         ),
         tuple(_column_top(segments, cx) for cx in columns),
+        tuple(zones),
+        _zone_codes(zones, floors, spots),
     )
+
+
+def _area_cells(area: Block | PushZone) -> list[Cell]:
+    """직사각형 [x0, x1) × [y0, y1)가 덮는 칸들."""
+    return [
+        (cx, cy) for cx in range(area.x0, area.x1) for cy in range(area.y0, area.y1)
+    ]
+
+
+def _place_walls(
+    segments: Sequence[Segment],
+    floors: dict[Cell, tuple[str, float]],
+    pillars: Iterable[Cell],
+    blocks: Iterable[Block],
+) -> dict[Cell, str]:
+    """벽 칸의 텍스처. 기둥과 안벽 자리는 floors에서 바닥을 걷어 낸다."""
+    walls = _wall_rows(segments, floors)
+    solids = [(cell, DEFAULT_WALL) for cell in pillars]
+    solids += [(cell, block.texture) for block in blocks for cell in _area_cells(block)]
+    for cell, texture in solids:
+        floors.pop(cell, None)
+        walls[cell] = texture
+    return walls
+
+
+def _zone_codes(
+    zones: Sequence[PushZone],
+    floors: Mapping[Cell, object],
+    spots: Sequence[Cell],
+) -> bytes:
+    """칸 배열 순서의 구역 번호 + 1 (구역이 아니면 0). 구역 칸은 모두 바닥이어야 한다."""
+    numbers: dict[Cell, int] = {}
+    for number, zone in enumerate(zones, start=1):
+        if zone.kind not in ZONE_KINDS:
+            raise ValueError(f"알 수 없는 태워 나르는 구역: {zone.kind}")
+        for cell in _area_cells(zone):
+            if cell not in floors:
+                raise ValueError(f"{zone.kind} 구역에 바닥이 아닌 칸이 있습니다: {cell}")
+            numbers[cell] = number
+    return bytes(numbers.get(cell, 0) for cell in spots)
 
 
 def _collect_floors(

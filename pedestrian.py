@@ -44,7 +44,6 @@ class Pedestrian(GameObject):
         name: str,
         x: float,
         y: float,
-        grid: MapGrid,
         player: Player,
         index: int = 0,
         blockers: Sequence[SolidProp] = (),
@@ -52,7 +51,6 @@ class Pedestrian(GameObject):
         self.name = name
         self.x = float(x)
         self.y = float(y)
-        self.grid = grid
         self.player = player
         self.blockers = tuple(blockers)  # 비껴 가야 하는 기둥·벤치
         self.alpha = 1.0
@@ -62,6 +60,11 @@ class Pedestrian(GameObject):
         self._awake = False  # 걷기 시작했다
         self._walked = 0.0  # 걷기 시작한 뒤 나아간 거리(m). 벽에 막혀도 간 만큼 센다
         self._fade_time = 0.0  # 사라지기 시작한 뒤 흐른 시간(초)
+
+    @property
+    def grid(self) -> MapGrid:
+        """지금 쓰는 격자 지도. 셔터가 열리면 스테이지의 지도가 바뀌므로 그때마다 읽는다."""
+        return self.player.stage.grid
 
     # ------------------------------------------------------------ 움직임
     def update(self) -> None:

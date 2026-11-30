@@ -71,6 +71,10 @@ WALL_FALLBACK_COLORS = {
     "tex_wall_stairs": (130, 120, 110),
     "tex_wall_sign_wc": (230, 200, 60),
     "tex_door_wc": (60, 110, 210),  # 닫힌 문: 파랑
+    "tex_wall_escalator": (124, 196, 218),  # 에스컬레이터 칸막이
+    "tex_wall_construction": (255, 210, 63),  # 공사 가림막
+    "tex_shutter": (154, 163, 173),  # 내려진 셔터
+    "tex_door_wc_cleaning": (255, 138, 61),  # 청소 중인 문
 }
 DOOR_OPEN_FALLBACK_COLOR = (70, 180, 90)  # 열린 문: 초록
 
@@ -130,6 +134,35 @@ RISER_NOSING_RATIO = 0.25  # 노란 띠가 앞면 높이에서 차지하는 비�
 BOARD_CUT_STEP_PX = 4  # 계단에 가린 빌보드 아래를 자르는 높이 단위(px). 같으면 묶어 그린다
 # manifest에 아직 없는 새 그림이 있는 폴더 (읽기만 한다)
 NEW_RESOURCE_DIR = os.path.join(ASSET_ROOT, "resource", "newresource")
+
+# ---------------------------------------------------------------- 골인 벽
+GOAL_WALL_SIDE_LENGTH = 3  # 끝벽 조각이 없는 스테이지에서 화장실 타일로 바꾸는 마지막 양옆 벽(m)
+
+# ---------------------------------------------------------------- 에스컬레이터 / 무빙워크
+ESC_PUSH = 2.0  # 에스컬레이터가 태워 나르는 속도(m/s). 올라가는 쪽(+x)이면 그대로, 내려오면 반대
+MOVING_PUSH = 1.5  # 무빙워크가 태워 나르는 속도(m/s)
+ESC_ANIM_FPS = 8  # 에스컬레이터 디딤판 그림이 넘어가는 속도(칸/초)
+ESC_STEP_COLOR = (74, 80, 92)  # tex_esc_step이 없을 때의 디딤판 색
+ESC_ANNOUNCE_SPEED = 1.0  # 탄 채로 이보다 빠르게(m/s) 칸에 들어서면 안내 방송 (라인마다 한 번)
+ESC_ANNOUNCE_TIME = 2.0  # 안내 방송 말풍선이 떠 있는 시간(초)
+ESC_ANNOUNCE_TEXT = "에스컬레이터에서\n걷거나 뛰지 마세요"
+MOVING_ANNOUNCE_TEXT = "무빙워크에서는\n걷지 마세요"
+ESC_STANDER_WAIT_DIST = 2.0  # 플레이어가 라인 입구에서 이 거리(m) 안이면 선 사람은 끝에서 기다린다
+ESC_STANDER_BREATH_PERIOD = 1.2  # 선 사람이 숨 쉬는 2칸 그림이 한 바퀴 도는 시간(초)
+ESC_CLOSED_PROP_OFFSET = 0.3  # 멈춘 에스컬레이터 가림막이 라인 입구에서 안쪽으로 들어서는 거리(m)
+
+# ---------------------------------------------------------------- 가짜 골인 (Stage 3)
+FAKE_GOAL_STUN = 1.5  # 청소 중인 문 앞에 닿았을 때 멈추는 시간(초). 게이지는 계속 오른다
+SHUTTER_DELAY = 0.5  # 그 뒤 셔터가 열리기까지의 시간(초)
+SHUTTER_SHAKE = 0.6  # 셔터가 열릴 때 화면이 흔들리는 시간(초)
+FAKE_GOAL_SPEECH_TEXT = "지금 청소 중이에요~\n반대편 화장실 쓰세요!"
+FAKE_GOAL_SPEECH_TIME = 2.5  # 청소부 말풍선이 떠 있는 시간(초)
+FAKE_CLEANER_DIST = 0.6  # 청소부가 청소 중인 문에서 앞으로 나와 서는 거리(m)
+FAKE_SIGN_DIST = 1.5  # 청소 중 표지판이 문 앞에 서는 거리(m)
+FAKE_DUST_TIME = 0.8  # 열린 셔터 앞에 먼지가 이는 시간(초)
+GOAL_BLINK_TIME = 0.5  # 목표가 바뀌면 "WC까지" 숫자가 깜빡이는 시간(초)
+GOAL_BLINK_PERIOD = 0.125  # 그때 노랑·흰색이 한 번 바뀌는 간격(초)
+GOAL_BLINK_COLOR = (255, 210, 63)
 
 # ---------------------------------------------------------------- 머리 흔들림 / 1인칭 팔
 HEAD_BOB_ENABLED = True  # 시작 값. F6으로 켜고 끈다 (꺼도 팔은 걸음에 맞춰 움직인다)
@@ -212,6 +245,53 @@ BOSS_STOP_TIME = 1.5  # 상사의 잔소리 때문에 멈추는 시간(초)
 BOSS_GAUGE_ADD = 15.0  # 상사를 만났을 때 게이지가 오르는 양(%)
 BOSS_SPEECH_TEXT = "김대리~ 잠깐만!"  # 말풍선 대사 (기획서)
 
+# ---------------------------------------------------------------- 새 방해꾼 (수치·대사는 도감)
+# "기본값"으로 적은 것은 도감에 없어 정한 값이다
+NPC_SPEECH_TIME = 1.5  # 알아보고 건네는 말풍선이 떠 있는 시간(초). 기본값
+# 아는 친구: 알아보면 달려온다. 방향을 천천히 틀어서 마지막에 비키거나 기둥 뒤에 숨으면 놓친다
+FRIEND_NOTICE_DIST = 12.0  # 이 거리(m) 안에서 플레이어가 보이면 알아본다
+FRIEND_SPEED = 3.5  # 달려오는 속도(m/s)
+FRIEND_TURN_RATE = 1.6  # 달리는 방향을 트는 빠르기(rad/s). 기본값
+FRIEND_LOST_TIME = 0.3  # 벽에 가려 이 시간(초) 못 보면 포기한다. 기본값
+FRIEND_CHAT_TIME = 2.5  # 붙잡혀 수다 떠는 시간(초)
+FRIEND_GAUGE_ADD = 5.0  # 수다 때문에 오르는 게이지(%)
+FRIEND_SPEECH_TEXT = "야!! 급해야!\n오랜만이다!"
+# 역무원: 개찰구 곁에서 지켜보다가, 닫힌 칸을 뛰어넘는 것을 보면 붙잡는다
+STAFF_SIGHT_DIST = 8.0  # 지켜보는 거리(m)
+STAFF_SIGHT_ANGLE_DEG = 60.0  # 지켜보는 부채꼴의 폭(도)
+STAFF_WATCH_TIME = 3.0  # 지켜보는 시간(초). 이어서 딴 데를 본다. 기본값
+STAFF_AWAY_TIME = 2.0  # 딴 데를 보는 시간(초). 기본값
+STAFF_GRAB_TIME = 2.0  # 붙잡혀 멈추는 시간(초)
+STAFF_SPEECH_TEXT = "고객님!\n넘어가시면 안 돼요!"
+# 아는 동료: 옆에 붙어 같이 걷는다. 달려서 떨쳐 낼 수 있고, 정면으로 부딪히면 커피를 받는다
+COWORKER_NOTICE_DIST = 6.0  # 이 거리(m) 안에 오면 말을 걸며 붙는다. 기본값
+COWORKER_SPEED = 3.0  # 곁을 따라오는 최고 속도(m/s). 기본값
+COWORKER_SIDE_GAP = 0.9  # 플레이어 옆으로 이만큼(m) 떨어져 걷는다. 기본값
+COWORKER_FOLLOW_TIME = 5.0  # 같이 걷는 시간(초)
+COWORKER_SLOW_MULT = 0.7  # 같이 걷는 동안 플레이어 이동 속도에 곱한다
+COWORKER_SHAKE_SPEED = 4.5  # 이 속도(m/s) 이상으로 COWORKER_SHAKE_TIME 동안 달리면 떨쳐 낸다
+COWORKER_SHAKE_TIME = 2.0
+COWORKER_GAUGE_ADD = 10.0  # 커피를 받으면 오르는 게이지(%)
+COWORKER_SPEECH_TEXT = "김대리님!\n커피 한 잔 하실래요?"
+# 도움을 청하는 사람: 벽가에 앉아 있고 길을 막지 않는다. 곁에서 멈추면 동전을 건넨다 (한 번)
+HELP_DIST = 1.2  # 이 거리(m) 안에서
+HELP_STOP_TIME = 1.0  # 이 시간(초) 멈춰 서면
+HELP_GAUGE_DROP = 8.0  # 게이지가 이만큼(%) 내려간다
+HELP_SPEECH_DIST = 4.0  # 이 거리(m) 안에 오면 말을 건다. 기본값
+HELP_SPEECH_TEXT = "조금만 도와주세요…"
+# 폰 보는 직장인: 앞을 안 보고 걷다가 갑자기 방향을 바꾼다
+PHONE_SPEED = 0.8  # 걷는 속도(m/s)
+PHONE_TURN_PERIOD = 3.0  # 방향을 바꾸는 간격(초)
+PHONE_ROAM_RADIUS = 2.0  # 처음 자리에서 이 거리(m) 넘게 벗어나면 되돌아온다. 기본값
+PHONE_STOP_TIME = 1.0  # 부딪히면 멈추는 시간(초)
+PHONE_SPEECH_TEXT = "아, 죄송…"
+# 장바구니 할머니: 수레까지 폭 1.2 m로 좁은 통로를 막으며 천천히 걷는다
+GRANNY_RADIUS = 0.6  # 폭 1.2 m의 절반
+GRANNY_SPEED = 0.6  # 걷는 속도(m/s)
+GRANNY_WALK_RANGE = 2.5  # 처음 자리 앞뒤(x)로 이 거리(m)를 오간다. 기본값
+GRANNY_STOP_TIME = 1.5  # 부딪히면 멈추는 시간(초)
+GRANNY_SPEECH_TEXT = "젊은 사람이\n조심해야지!"
+
 # ---------------------------------------------------------------- 인파
 CROWD_LANE_MAX = 1.25  # 한 사람이 맡는 줄 폭의 최대(m). 통로가 더 넓으면 사람을 늘린다
 CROWD_GAP_PERIOD = 3.0  # 틈이 열렸다 닫히는 한 주기(초)
@@ -250,6 +330,7 @@ ITEM_GUM_FREEZE_TIME = 3.0  # 껌이 게이지 상승을 붙잡는 시간(초)
 SHORTCUT_FADE = 0.15  # 지름길을 먹으면 화면이 하얗게 덮이는 시간(초). 걷히는 데도 같은 시간이 걸린다
 SHORTCUT_FLASH_TIME = 2 * SHORTCUT_FADE  # 하얀 번쩍임 전체(덮이는 시간 + 걷히는 시간). 한가운데에서 옮긴다
 SHORTCUT_LANDING_MARGIN = 0.5  # 지름길이 내려놓는 자리: 샛길 끝에서 이만큼(m) 안쪽
+SHORTCUT_FORWARD_DIST = 13.3  # 옆 통로가 없는 스테이지의 지름길이 앞으로 보내는 거리(m)
 GATE_RADIUS = 0.2  # 닫힌 개찰구 칸의 충돌 반지름(m): 칸 한가운데 선을 따라 뻗은 막대의 굵기
 GATE_FRAMES = 2  # 개찰구 그림 한 장에 나란히 든 상태의 수: 왼쪽이 닫힌 칸, 오른쪽이 열린 칸
 
@@ -267,6 +348,7 @@ FX_SPEECH_Y = 560  # 말풍선 그림 중심의 y(px). 가로는 화면 가운�
 FX_SPEECH_TEXT_OFFSET = (0, 4)  # 말풍선 그림 중심에서 대사 글자까지의 어긋남 (확대 전 px)
 FX_SPEECH_TEXT_SIZE = 22  # 대사 글자 크기. 11의 배수라 또렷하고, FX_HUD_SCALE배 키운 말풍선 한 줄에 들어간다
 FX_SPEECH_TEXT_COLOR = (40, 40, 48)  # 말풍선은 밝은 바탕이라 어두운 글자
+FX_SPEECH_LINE_GAP = 26  # 두 줄 대사의 줄 간격(화면 px)
 DEBUG_BB_COLOR = (255, 64, 64)  # B 키로 켜는 충돌 원 색
 
 # ---------------------------------------------------------------- 디버그 미니맵 (M) / FPS (F7)
@@ -282,6 +364,7 @@ MINIMAP_OBJECT_PX = 2  # 오브젝트 점 반지름(px)
 MINIMAP_VIEW_LINE = 2.0  # 바라보는 방향 선의 길이(칸)
 MINIMAP_HEIGHT_LIFT = 12  # 바닥이 1 m 높을수록 미니맵 바닥색을 밝히는 양 (0~255)
 MINIMAP_STRIPE_LIFT = 28  # 계단의 홀수 열을 더 밝히는 양
+MINIMAP_ARROW_COLOR = (124, 196, 218)  # 에스컬레이터·무빙워크 칸의 미는 방향 화살표
 MINIMAP_DEBUG_CELL_PX = 24  # F10 높이 디버그에서의 한 칸 크기(px)
 MINIMAP_DEBUG_VIEW_COLS = 24  # F10에서 보여 주는 가로 칸 수
 MINIMAP_HEIGHT_TEXT_SIZE = 11  # F10 높이 숫자 크기 (Galmuri11은 11의 배수가 또렷하다)

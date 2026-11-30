@@ -1,41 +1,66 @@
 """스테이지: 원본 데이터(stage_data.py)를 격자 지도와 배치표로 바꾼다.
 
-- 통로 구간은 map_grid.Segment로, 옆 통로는 구간 밖에 더 뚫는 바닥으로 바꿔 격자 지도를 만든다.
+- 통로 구간은 map_grid.Segment로, 옆 통로·막다른 골목은 구간 밖에 더 뚫는 바닥으로 바꿔 지도를 만든다.
+- 에스컬레이터·무빙워크·통로 안벽·막다른 골목·골인 벽·가짜 골인의 변환은 terrain.py가 맡는다.
 - 기둥은 바닥 칸을 벽으로, 벽 무늬·끝벽·표지판 칸과 골인 문 칸은 그 벽 칸의 텍스처를 바꾼다.
 - 장애물·행인·승강장 기둥·벤치·아이템·장식·개찰구는 배치표(frozen dataclass)로 남긴다.
   실제 오브젝트는 플레이 모드가 만든다.
+- 가짜 골인이 있으면 셔터가 닫힌 지도(grid)와 열린 지도(shutter_open_grid)를 함께 만든다.
 
 Stage는 만든 뒤 바뀌지 않는다. 같은 번호로 다시 만들면 같은 스테이지가 나온다.
 """
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 
 import config
 import stage_data
-from map_grid import Cell, FloorArea, MapGrid, Segment, build_grid
+import terrain
+from map_grid import (
+    ZONE_ESC_STOP,
+    Cell,
+    FloorArea,
+    MapGrid,
+    PushZone,
+    Segment,
+    build_grid,
+)
 
 OBSTACLE_KINDS = (
     stage_data.TOURIST,
     stage_data.FLYER,
     stage_data.BOSS,
     stage_data.CROWD,
+    stage_data.FRIEND,
+    stage_data.STAFF,
+    stage_data.COWORKER,
+    stage_data.HELP_SEEKER,
+    stage_data.PHONE_WALKER,
+    stage_data.CART_GRANNY,
+    stage_data.ESC_STANDER,
 )
 ITEM_KINDS = (stage_data.BREATH, stage_data.GUM, stage_data.SHORTCUT)
 ITEM_HEIGHTS = (stage_data.ITEM_FLOOR, stage_data.ITEM_HIGH)
-SIDES = (stage_data.SIDE_LEFT, stage_data.SIDE_RIGHT)
 
 
 # ---------------------------------------------------------------- 배치표
 @dataclass(frozen=True)
 class ObstacleSpec:
-    """장애물 한 줄. y가 None이면 통로 폭 전체를 쓴다 (인파). count는 인파의 사람 수."""
+    """장애물 한 줄. 인파는 y가 None이고 count가 사람 수다.
+
+    y_range는 인파가 막는 y 범위(None이면 통로 폭 전체), options는 종류별 추가 값(역무원의 보는 방향).
+    """
 
     kind: str
     x: float
     y: float | None
     count: int = 1
+    y_range: tuple[float, float] | None = None
+    options: Mapping[str, float] = field(
+        default_factory=lambda: MappingProxyType({}), hash=False
+    )
 
 
 @dataclass(frozen=True)
@@ -58,7 +83,10 @@ class PropSpec:
 
 @dataclass(frozen=True)
 class ItemSpec:
-    """아이템 한 줄. y가 None이면 옆 통로 입구에 둔다 (지름길). height는 ITEM_FLOOR / ITEM_HIGH."""
+    """아이템 한 줄. y가 None이면 지름길을 옆 통로 입구(없으면 통로 가운데)에 둔다.
+
+    height는 ITEM_FLOOR / ITEM_HIGH.
+    """
 
     kind: str
     x: float
@@ -85,6 +113,10 @@ class SidePassage:
         """지름길이 내려놓는 자리: 샛길 끝(x1)에서 SHORTCUT_LANDING_MARGIN 안쪽의 한가운데."""
         return (self.x1 - config.SHORTCUT_LANDING_MARGIN, self.center_y)
 
+    @property
+    def floor(self) -> FloorArea:
+        return FloorArea(self.x0, self.x1, self.y0, self.y1)
+
 
 @dataclass(frozen=True)
 class GateSpec:
@@ -106,6 +138,15 @@ class DecoSpec:
 
 
 @dataclass(frozen=True)
+class StandingDecoSpec:
+    """바닥에 세우는 장식 한 줄: sprite 그림이 (x, y)에 선다. 몸이 없어 지나갈 수 있다."""
+
+    sprite: str
+    x: float
+    y: float
+
+
+@dataclass(frozen=True)
 class Stage:
     number: int
     length: float  # 스테이지 전체 길이(m)
@@ -122,6 +163,9 @@ class Stage:
     pedestrians: tuple[PedestrianSpec, ...]
     items: tuple[ItemSpec, ...]
     deco: tuple[DecoSpec, ...]
+    standing_deco: tuple[StandingDecoSpec, ...]
+    fake_goal: terrain.FakeGoalSpec | None
+    shutter_open_grid: MapGrid | None  # 가짜 골인 뒤에 바꿔 끼울 지도
 
     def segment_at(self, x: float) -> Segment:
         """x 위치를 덮는 통로 구간. 구간 밖이면 가장 가까운 끝 구간."""
@@ -139,21 +183,9 @@ def build_stage(number: int) -> Stage:
     if not segments:
         raise ValueError(f"스테이지 {number}에 통로 구간이 없습니다.")
     side_passage = _side_passage(data.get("side_passage"), segments)
-    extra_floors = (
-        ()
-        if side_passage is None
-        else (
-            FloorArea(side_passage.x0, side_passage.x1, side_passage.y0, side_passage.y1),
-        )
-    )
-    goal_door: Cell = tuple(data["goal_door"])  # type: ignore[assignment]
-    # 덮어쓰는 순서: 벽 무늬 → 끝벽 → 표지판 → 골인 문 (나중 것이 이긴다)
-    overrides = _run_cells(data.get("wall_runs", ()), segments)
-    overrides.update(_end_wall_cells(data.get("end_wall", ()), segments))
-    overrides.update(_sign_cells(data.get("wall_signs", ()), segments))
-    overrides[goal_door] = stage_data.TEX_DOOR_WC
-    pillars = [tuple(cell) for cell in data.get("pillars", ())]
-    grid = build_grid(segments, extra_floors, pillars, overrides)  # type: ignore[arg-type]
+    fake = terrain.fake_goal(data.get("fake_goal"))
+    zones = terrain.push_zones(data.get("ramps", ()), data.get("floor_zones", ()))
+    grid, open_grid = _grids(data, segments, side_passage, fake, zones)
     start_x, start_y, start_yaw = data["player_start"]
     if grid.is_wall(int(start_x), int(start_y)):
         raise ValueError(f"스테이지 {number}의 시작 위치가 벽 안입니다.")
@@ -167,20 +199,90 @@ def build_stage(number: int) -> Stage:
         segments=segments,
         side_passage=side_passage,
         gates=_gates(data.get("gates")),
-        goal_door=goal_door,
+        goal_door=_cell(data["goal_door"]),
         obstacles=tuple(_obstacle(row) for row in data.get("obstacles", ())),
         props=_props(data.get("props", ()), grid),
         pedestrians=_pedestrians(data.get("pedestrians", ()), grid),
         items=tuple(_item(row) for row in data.get("items", ())),
         deco=tuple(DecoSpec(*row) for row in data.get("deco", ())),
+        standing_deco=_standing_deco(zones, fake),
+        fake_goal=fake,
+        shutter_open_grid=open_grid,
     )
 
 
-def _segment_for(x: float, segments: Sequence[Segment]) -> Segment:
-    for segment in segments:
-        if segment.contains_x(x):
-            return segment
-    raise ValueError(f"x = {x} 위치를 덮는 통로 구간이 없습니다.")
+def _cell(raw: Sequence[int]) -> Cell:
+    x, y = raw
+    return (int(x), int(y))
+
+
+def _grids(
+    data: Mapping[str, Any],
+    segments: tuple[Segment, ...],
+    side_passage: SidePassage | None,
+    fake: terrain.FakeGoalSpec | None,
+    zones: tuple[PushZone, ...],
+) -> tuple[MapGrid, MapGrid | None]:
+    """스테이지 지도. 가짜 골인이 있으면 (셔터가 닫힌 지도, 열린 지도), 없으면 (지도, None)."""
+    dead_ends = tuple(
+        terrain.dead_end(raw, segments) for raw in data.get("dead_ends", ())
+    )
+    extra_floors = [dead_end.floor for dead_end in dead_ends]
+    if side_passage is not None:
+        extra_floors.append(side_passage.floor)
+    pillars = [_cell(raw) for raw in data.get("pillars", ())]
+    overrides = _overrides(data, segments, dead_ends, fake)
+    shared = (segments, extra_floors, pillars, overrides)
+    blocks = terrain.blocks(data.get("blocks", ()))
+    if fake is None:
+        return build_grid(*shared, blocks=blocks, zones=zones), None
+    closed = build_grid(*shared, blocks=(*blocks, fake.shutter), zones=zones)
+    return closed, build_grid(*shared, blocks=blocks, zones=zones)
+
+
+def _overrides(
+    data: Mapping[str, Any],
+    segments: Sequence[Segment],
+    dead_ends: Sequence[terrain.DeadEnd],
+    fake: terrain.FakeGoalSpec | None,
+) -> dict[Cell, str]:
+    """벽 칸 텍스처 덮어쓰기. 나중 것이 이긴다.
+
+    벽 무늬 → 끝벽(없으면 자동 골인 벽) → 표지판 → 막다른 골목 표지 → 가짜 골인 → 골인 문.
+    """
+    cells = _run_cells(data.get("wall_runs", ()), segments)
+    end_wall = data.get("end_wall")
+    if end_wall is None:
+        cells.update(terrain.goal_wall_cells(segments))
+    else:
+        cells.update(_end_wall_cells(end_wall, segments))
+    cells.update(_sign_cells(data.get("wall_signs", ()), segments))
+    cells.update((end.sign_cell, end.sign_texture) for end in dead_ends)
+    if fake is not None:
+        cells.update(terrain.fake_goal_cells(fake, segments))
+    cells[_cell(data["goal_door"])] = stage_data.TEX_DOOR_WC
+    return cells
+
+
+def _standing_deco(
+    zones: Sequence[PushZone], fake: terrain.FakeGoalSpec | None
+) -> tuple[StandingDecoSpec, ...]:
+    """멈춘 에스컬레이터 입구의 가림막과, 가짜 골인 문 앞의 청소 안내판."""
+    specs = [
+        StandingDecoSpec(
+            stage_data.PROP_ESC_CLOSED,
+            zone.x0 + config.ESC_CLOSED_PROP_OFFSET,
+            (zone.y0 + zone.y1) / 2,
+        )
+        for zone in zones
+        if zone.kind == ZONE_ESC_STOP
+    ]
+    if fake is not None:
+        door_x, door_y = fake.door
+        sign_x = door_x - config.FAKE_SIGN_DIST
+        sign = StandingDecoSpec(stage_data.PROP_CLEANING_SIGN, sign_x, door_y + 0.5)
+        specs.append(sign)
+    return tuple(specs)
 
 
 def _side_passage(
@@ -190,20 +292,11 @@ def _side_passage(
     if raw is None:
         return None
     side = raw["y_side"]
-    if side not in SIDES:
-        raise ValueError(f"옆 통로 방향은 {SIDES} 중 하나여야 합니다: {side}")
     x0, x1, width = int(raw["x0"]), int(raw["x1"]), int(raw["width"])
-    host = _segment_for(x0, segments)
+    near = terrain.wall_row(terrain.segment_for(x0, segments), side)
     if side == stage_data.SIDE_LEFT:
-        return SidePassage(x0, x1, host.y1, host.y1 + width, side)
-    return SidePassage(x0, x1, host.y0 - width, host.y0, side)
-
-
-def _wall_row(segment: Segment, side: str) -> int:
-    """구간의 왼벽(y1 줄) 또는 오른벽(y0 - 1 줄)의 y."""
-    if side not in SIDES:
-        raise ValueError(f"벽 방향은 {SIDES} 중 하나여야 합니다: {side}")
-    return segment.y1 if side == stage_data.SIDE_LEFT else segment.y0 - 1
+        return SidePassage(x0, x1, near, near + width, side)
+    return SidePassage(x0, x1, near + 1 - width, near + 1, side)
 
 
 def _sign_cells(
@@ -212,7 +305,7 @@ def _sign_cells(
     """표지판 자리 (x, 왼쪽/오른쪽) → 그 x 구간의 왼벽(y1 줄)·오른벽(y0 - 1 줄) 칸."""
     cells: dict[Cell, str] = {}
     for x, side in rows:
-        row = _wall_row(_segment_for(x, segments), side)
+        row = terrain.wall_row(terrain.segment_for(x, segments), side)
         cells[(int(x), row)] = stage_data.TEX_WALL_SIGN_WC
     return cells
 
@@ -226,7 +319,7 @@ def _run_cells(
         if not pattern:
             raise ValueError(f"벽 무늬가 비어 있습니다: x = {x0} ~ {x1}")
         for x in range(int(x0), int(x1)):
-            row = _wall_row(_segment_for(x, segments), side)
+            row = terrain.wall_row(terrain.segment_for(x, segments), side)
             cells[(x, row)] = pattern[(x - int(x0)) % len(pattern)]
     return cells
 
@@ -268,11 +361,18 @@ def _gate(raw: Mapping[str, Any]) -> GateSpec:
 
 
 def _obstacle(row: Sequence[Any]) -> ObstacleSpec:
+    """장애물 줄 (종류, x, y, 추가 값). 인파의 y는 (y0, y1) 또는 None이고 추가 값은 사람 수다."""
     kind, x, y, *rest = row
     if kind not in OBSTACLE_KINDS:
         raise ValueError(f"알 수 없는 장애물: {kind}")
-    count = int(rest[0]) if rest else 1
-    return ObstacleSpec(kind, float(x), None if y is None else float(y), count)
+    if kind == stage_data.CROWD:
+        y_range = None if y is None else (float(y[0]), float(y[1]))
+        count = int(rest[0]) if rest else 1
+        return ObstacleSpec(kind, float(x), None, count, y_range)
+    if y is None:
+        raise ValueError(f"장애물 {kind}에는 y 자리가 필요합니다: x = {x}")
+    options = MappingProxyType(dict(rest[0]) if rest else {})
+    return ObstacleSpec(kind, float(x), float(y), options=options)
 
 
 def _named_places(
