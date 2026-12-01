@@ -14,6 +14,7 @@
 맡고, 셔터가 열리면 여기서 지도를 갈아 끼운다.
 
 스테이지 번호는 prepare_stage로 정하고, 바꾸기 전까지는 다시 하기에도 이어진다.
+행인과 아이템 자리는 init()마다 layout이 새로 뽑는다 (방해꾼·지형은 배치표 그대로, 다시 하기도 새 배치).
 
 마우스: 화면에 들어오거나 다시 돌아오면 상대 모드로 잡아 커서를 숨기고, 나가거나 멈추면 풀어 준다.
 움직인 양은 매 프레임 한 번 읽는다 (MOUSEMOTION 이벤트는 쓰지 않는다).
@@ -69,7 +70,9 @@ import game_world
 import gate
 import input_state
 import item
+import layout
 import pause_mode  # 순환 import지만 서로를 호출 시점에 모듈 속성으로만 쓰므로 안전하다
+import pedestrian
 import prop
 import result_mode  # 위와 같은 이유로 안전하다
 import sound
@@ -195,7 +198,7 @@ def init() -> None:
     warp_left = 0.0
     warp_destination = None
     start_fade_in()
-    stage = build_stage(stage_number)
+    stage = layout.randomize_layout(build_stage(stage_number))
     camera = Camera(*stage.player_start)
     gauge = Gauge(stage.base_rate)
     gauge.on_stage_change(switch_music)
@@ -272,9 +275,14 @@ def place_props() -> list[prop.SolidProp]:
 
 
 def place_pedestrians(blockers: Sequence[prop.SolidProp]) -> None:
-    """스테이지의 행인을 월드에 세운다. 플레이어와 부딪히지 않으므로 충돌 쌍은 맺지 않는다."""
+    """스테이지의 행인을 월드에 세우고, 플레이어와 부딪히는 쌍으로 맺는다.
+
+    장애물이 아니라서 따로 그룹을 쓴다: 부딪히면 잠깐 멈출 뿐 넘어지지도 게이지가 오르지도 않는다.
+    """
+    game_world.add_collision_pair(pedestrian.PLAYER_PEDESTRIAN, player, None)
     for walker in spawner.spawn_pedestrians(stage, player, blockers):
         game_world.add_object(walker, game_world.LAYER_PROP)
+        game_world.add_collision_pair(pedestrian.PLAYER_PEDESTRIAN, None, walker)
 
 
 def place_standing_deco() -> None:

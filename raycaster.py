@@ -1,4 +1,4 @@
-"""레이캐스팅 렌더러: 바닥·천장 띠, 계단 챌면, 텍스처 벽, 벽과 계단에 가려지는 빌보드.
+"""레이캐스팅 렌더러: 바닥·천장 그림, 계단 챌면, 텍스처 벽, 벽과 계단에 가려지는 빌보드.
 
 화면을 폭 strip_w px의 세로 띠로 나누고, 띠마다 광선 하나를 쏴 처음 닿는 벽까지의 거리를 구한다.
 
@@ -15,7 +15,8 @@
 벽 텍스처: 광선이 닿은 곳이 벽면의 어디쯤인지(u, 0~1)로 텍스처의 세로줄 한 겹(폭 1px)을 골라 띠 크기로
 늘려 그린다. WALL_HEIGHT보다 높은 벽은 아래부터 WALL_HEIGHT마다 되풀이한다 (늘이지 않는다).
 거리에 따른 어두움은 텍스처에 색을 곱해(SDL_SetTextureColorMod) 주고, 텍스처가 없는 벽은
-같은 자리에 단색 띠를 칠한다. 바닥·천장은 바닥 캐스팅 없이 GRADIENT_BANDS개의 단색 띠다 (지평선 쪽이 어둡다).
+같은 자리에 단색 띠를 칠한다. 바닥·천장은 바닥 캐스팅 없이 backdrop.Backdrop이 미리 그린 그림을 깐다
+(걸은 거리에 맞춰 12프레임 시트를 넘긴다). 그림이 없을 때만 GRADIENT_BANDS개의 단색 띠를 칠한다.
 
 띠마다 거리를 zbuf에 남기고, 빌보드는 먼 것부터 그리되 자기보다 가까운 벽이 있는 띠에서는 잘라서 가린다.
 계단은 챌면(risers.StairRisers)을 벽보다 먼저 그리고, 벽과 빌보드는 자기 거리까지의 가림선 아래를 잘라 낸다.
@@ -32,10 +33,11 @@ import pico2d.pico2d as pico_core
 
 import camera as cam
 import config
+from backdrop import Backdrop
 from camera import Camera
 from game_object import Billboard
 from map_grid import DEFAULT_WALL, EMPTY, MapGrid
-from painter import FULL_TINT, Color, RectPainter, Skin, fog, load_skin, shade
+from painter import FULL_TINT, Color, RectPainter, Skin, fog, load_skin
 from risers import StairRisers
 from stage_data import TEX_DOOR_WC
 from util import clamp
@@ -97,6 +99,7 @@ def _check_border(grid: MapGrid) -> None:
 class Raycaster:
     def __init__(self, grid: MapGrid) -> None:
         self._painter = RectPainter()
+        self._backdrop = Backdrop(self._painter)  # 천장·바닥 (그림을 미리 읽는다)
         self._strip_src = pico2d.SDL_Rect(0, 0, 1, 1)  # 벽 띠: 텍스처에서 떼는 세로줄
         self._strip_dst = pico2d.SDL_Rect(0, 0, 1, 1)
         self._board_src = pico2d.SDL_Rect(0, 0, 1, 1)  # 빌보드: 시트에서 떼는 한 칸
@@ -177,11 +180,12 @@ class Raycaster:
     def render(
         self, camera: Camera, floor_color: Color, anim_time: float = 0.0
     ) -> None:
-        """바닥·천장 띠를 깔고, 광선을 쏴 계단 챌면과 벽을 그린다. zbuf가 이번 프레임 값으로 바뀐다.
+        """바닥·천장을 깔고, 광선을 쏴 계단 챌면과 벽을 그린다. zbuf가 이번 프레임 값으로 바뀐다.
 
-        anim_time(초)은 에스컬레이터 디딤판처럼 움직이는 면의 시각이다.
+        anim_time(초)은 에스컬레이터 디딤판처럼 움직이는 면의 시각이다. floor_color는
+        바닥 그림이 없을 때 칠하는 띠의 색이다.
         """
-        self._draw_backdrop(camera, floor_color)
+        self._backdrop.draw(self.grid, camera, floor_color)
         self._cast_all(camera)
         self._risers.prepare(
             camera.x - self.grid.x_min,
@@ -193,45 +197,6 @@ class Raycaster:
         )
         self._risers.draw(self._painter, self.zbuf, self.strip_w, anim_time)
         self._draw_walls(camera)
-
-    def _draw_backdrop(self, camera: Camera, floor_color: Color) -> None:
-        """지평선 아래는 바닥, 위는 천장. 띠마다 그 띠 가운데 줄이 보여 주는 거리로 어둡게 한다.
-
-        눈높이는 카메라가 선 자리의 바닥에서 잰다.
-        """
-        horizon = round(camera.horizon_y)
-        bands = config.GRADIENT_BANDS
-        eye_above = max(camera.eye_z - self.grid.floor_at(camera.x, camera.y), 0.0)
-        ceiling_gap = max(config.WALL_HEIGHT - eye_above, 0.0)
-        self._draw_bands(0, horizon, bands, floor_color, eye_above, horizon)
-        self._draw_bands(
-            horizon, config.SCREEN_H, bands, config.CEIL_COLOR, ceiling_gap, horizon
-        )
-
-    def _draw_bands(
-        self,
-        bottom: int,
-        top: int,
-        bands: int,
-        color: Color,
-        height_gap: float,
-        horizon: int,
-    ) -> None:
-        """[bottom, top) 영역을 bands개의 띠로 나눠 칠한다.
-
-        띠 가운데 줄이 지평선에서 r px 떨어져 있으면, 그 줄은 높이 차 height_gap(m)인 면을
-        height_gap × PROJ / r m 앞에서 본 것이다. 그 거리로 어둡게 한다.
-        """
-        span = top - bottom
-        if span <= 0:
-            return
-        for band in range(bands):
-            low = bottom + span * band // bands
-            high = bottom + span * (band + 1) // bands
-            middle = (low + high) / 2
-            gap_px = max(abs(middle - horizon), 1.0)
-            red, green, blue = shade(color, fog(height_gap * cam.PROJ / gap_px))
-            self._painter.fill(0, low, config.SCREEN_W, high, red, green, blue)
 
     def _cast_all(self, camera: Camera) -> None:
         """띠마다 광선을 쏴 광선 방향·zbuf·닿은 면·칸 값·벽면 위치·직전 바닥 칸을 채운다."""

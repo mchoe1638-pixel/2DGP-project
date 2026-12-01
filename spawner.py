@@ -114,7 +114,7 @@ def spawn_props(
 def spawn_pedestrians(
     stage: Stage, player: Player, blockers: Sequence[prop.SolidProp] = ()
 ) -> list[GameObject]:
-    """스테이지의 행인 전부. 장애물이 아니라서 충돌 쌍에는 넣지 않는다.
+    """스테이지의 행인 전부. 장애물이 아니라서 PLAYER_OBSTACLE이 아닌 자기 충돌 그룹으로 맺는다.
 
     blockers(기둥·벤치)는 행인도 몸으로 비껴 가므로 걷는 사람마다 알려 준다.
     """

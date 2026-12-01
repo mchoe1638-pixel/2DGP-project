@@ -1,13 +1,14 @@
 """행인: 플레이어와 같은 방향(+x)을 보고 걸어가는 배경 사람.
 
-장애물이 아니라 길 풍경이다. 충돌 몸체가 없어서 플레이어와 부딪히지 않고, 효과도 없고, 미니맵에도
-나오지 않는다. 다만 승강장의 기둥·벤치(blockers)는 걸을 때 비껴 간다: 파고들면 바깥으로 밀려 나와
-그 둘레를 미끄러져 돈다.
+방해꾼이 아니라 길 풍경이지만 몸은 있다. 플레이어가 닿으면 몸 밖으로 밀려 나오고, 처음 닿은
+순간 PEDESTRIAN_BUMP_STOP_TIME초만 멈춘다. 넘어지지 않고 숨 게이지도 오르지 않는다. 몸이 있어서
+미니맵에는 다른 몸들처럼 점으로 나온다. 승강장의 기둥·벤치(blockers)는 걸을 때 비껴 간다:
+파고들면 바깥으로 밀려 나와 그 둘레를 미끄러져 돈다.
 플레이어가 뒤로 PEDESTRIAN_WAKE_DIST 안에 올 때까지는 선 채로 있다가, 그때부터 종류마다 정해진
 속도로 +x 쪽으로 걷는다. PEDESTRIAN_WALK_DISTANCE만큼 걸으면 그 자리에 서고, 플레이어에게서
-PEDESTRIAN_FADE_NEAR 넘게 떨어졌을 때 서서히 사라진다(눈앞에서는 사라지지 않는다). 걸음은 모두
-걷기 최고 속도보다 느려서 플레이어는 걷기만 해도 앞지르고, 뒤에서 가까이 다가오면 옆으로 비켜서
-길을 터 준다.
+PEDESTRIAN_FADE_NEAR 넘게 떨어졌을 때 서서히 사라진다(눈앞에서는 사라지지 않고, 사라지는 동안은
+몸이 없다). 걸음은 모두 걷기 최고 속도보다 느려서 플레이어는 걷기만 해도 앞지르고, 앞서 걷던
+사람은 뒤에서 가까이 다가오면 옆으로 비켜서 길을 터 준다.
 
 그림은 뒷모습(npc_<이름>_back)이다. 아직 manifest에 없으면 앞모습(npc_<이름>_front)으로 대신 그린다.
 """
@@ -19,12 +20,14 @@ import config
 import game_framework
 import game_world
 import resource
-from game_object import Billboard, GameObject, natural_height
+import sound
+from game_object import Billboard, Cylinder, GameObject, natural_height
 from map_grid import MapGrid
 from player import Player
 from prop import SolidProp
 from resource import Sprite
 
+PLAYER_PEDESTRIAN = "player:pedestrian"  # 충돌 그룹: 왼쪽은 플레이어, 오른쪽은 행인들
 BACK_MISSING = "앞모습 그림으로 대신 그린다"  # 뒷모습 그림이 manifest에 없을 때 로그에 적는 대신 하는 일
 
 
@@ -60,6 +63,8 @@ class Pedestrian(GameObject):
         self._awake = False  # 걷기 시작했다
         self._walked = 0.0  # 걷기 시작한 뒤 나아간 거리(m). 벽에 막혀도 간 만큼 센다
         self._fade_time = 0.0  # 사라지기 시작한 뒤 흐른 시간(초)
+        self._touching = False  # 이번 프레임에 플레이어와 겹쳤다
+        self._was_touching = False  # 바로 앞 프레임에 겹쳤다
 
     @property
     def grid(self) -> MapGrid:
@@ -72,6 +77,7 @@ class Pedestrian(GameObject):
 
     def step(self, dt: float) -> None:
         """dt초만큼 나아간다: 깨어날 때를 보고, 걷고, 다 걸었으면 서서히 사라진다."""
+        self._was_touching, self._touching = self._touching, False
         if not self._awake:
             self._awake = self.player.x >= self.x - config.PEDESTRIAN_WAKE_DIST
             if not self._awake:
@@ -129,6 +135,30 @@ class Pedestrian(GameObject):
         self.alpha = max(0.0, 1.0 - self._fade_time / config.NPC_FADE_TIME)
         if self.alpha <= 0.0:
             game_world.remove_object(self)
+
+    # ------------------------------------------------------------ 충돌
+    def get_bb(self) -> Cylinder | None:
+        if self._fade_time > 0.0:  # 사라지는 중에는 몸이 없다
+            return None
+        bottom = self.grid.floor_at(self.x, self.y)
+        return (self.x, self.y, config.NPC_RADIUS, bottom, bottom + config.NPC_HEIGHT)
+
+    def handle_collision(self, group: str, other: GameObject) -> None:
+        """처음 닿은 순간 플레이어를 PEDESTRIAN_BUMP_STOP_TIME초 멈추게 한다 (넘어뜨리지 않는다).
+
+        파고든 플레이어는 몸 밖으로 밀어낸다. 계속 맞닿아 있는 동안에는 다시 멈추게 하지 않는다.
+        """
+        if group != PLAYER_PEDESTRIAN or other is not self.player:
+            return
+        fresh = not self._was_touching
+        self._touching = True
+        # 멈추면 속도가 0이 되어 쿵 소리가 안 나므로, 먼저 밀어낸 다음에 멈추게 한다
+        self.player.stand_clear_of(
+            self.x, self.y, config.NPC_RADIUS + config.PLAYER_RADIUS
+        )
+        if fresh:
+            self.player.stun(config.PEDESTRIAN_BUMP_STOP_TIME)
+            sound.play_sfx(sound.BUMP)
 
     # ------------------------------------------------------------ 그리기
     def get_billboard(self) -> Billboard:

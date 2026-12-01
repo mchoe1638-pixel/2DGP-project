@@ -54,12 +54,27 @@ RAY_STRIP_CHOICES = (2, 4, 8)  # F5로 돌아가며 고르는 띠 폭(px)
 RAY_MIN_DIST = 0.05  # 벽에 바짝 붙어도 벽까지 거리를 이보다 짧게 치지 않는다(m)
 WALL_HEIGHT = 3.0  # 벽 높이(m)
 PITCH_MAX_PX = 220  # 위아래로 볼 때 지평선이 화면 가운데에서 움직이는 최대 거리(px)
-FOG_K = 0.12  # 거리 어둡게: 밝기 = 1 / (1 + 거리 × FOG_K)
-SIDE_SHADE = 0.8  # y축에 수직인 벽면(side 1)은 이만큼 더 어둡게
-GRADIENT_BANDS = 8  # 바닥·천장을 이 개수의 띠로 나눠 칠한다 (바닥 캐스팅 없음)
-CEIL_COLOR = (58, 62, 78)
-FLOOR_COLOR = (92, 96, 104)
-FLOOR_COLOR_STAIRS = (110, 100, 88)  # 플레이어가 계단 구역에 있을 때의 바닥 색
+FOG_K = 0.035  # 거리 어둡게: 밝기 = 1 / (1 + 거리 × FOG_K)
+SIDE_SHADE = 0.86  # y축에 수직인 벽면(side 1)은 이만큼 더 어둡게
+GRADIENT_BANDS = 8  # 그림이 없을 때 바닥·천장을 이 개수의 단색 띠로 나눠 칠한다 (바닥 캐스팅 없음)
+CEIL_COLOR = (150, 144, 156)  # 천장 그림이 없을 때의 띠 색
+FLOOR_COLOR = (206, 202, 192)  # 바닥 그림이 없을 때의 띠 색
+FLOOR_COLOR_STAIRS = (196, 176, 148)  # 계단 구역의 바닥 색 (그림이 없을 때, 먼 계단 덩어리)
+# 천장·바닥 그림: 새 그림 폴더 안의 BG_IMAGE_DIR에서 읽는다. 걷기 시트는 이름 뒤에 _anim을 붙인 파일이다
+BG_IMAGE_DIR = "image"
+BG_CEIL_IMAGE = "bg_ceiling"
+BG_FLOOR_IMAGE = "bg_floor"
+BG_STAIRS_IMAGE = "bg_floor_stairs"  # 계단 위에 서 있을 때의 바닥
+BG_ANIM_SUFFIX = "_anim"
+BG_ANIM_FRAMES = 12  # 걷기 시트에 세로로 쌓인 프레임 수
+# 걷기 시트가 한 바퀴 도는 데 걸어야 하는 거리(m) = 그림의 무늬가 되풀이되는 간격
+BG_CEIL_PERIOD = 1.5  # 형광등 간격
+BG_FLOOR_PERIOD = 1.5  # 0.75m 타일 두 장
+BG_STAIRS_PERIOD = 1.0  # 계단 한 칸
+# 몸을 돌릴 때 그림을 가로로 미는 속도: 한 바퀴(360°) 돌면 그림이 이만큼의 화면 폭을 지나간다.
+# 4면 90° 돌 때마다 정확히 한 장이 지나가 (네모난 타일 바닥은 90°마다 같은 모습이다) 한 바퀴를
+# 돌면 제자리로 돌아오고, 벽이 화면 가운데에서 쓸려 가는 속도와도 2% 남짓밖에 차이 나지 않는다
+BG_PAN_WIDTHS_PER_TURN = 4
 SPRITE_M_PER_PX = 0.014  # 스프라이트 그림 1px이 월드에서 차지하는 높이(m)
 BILLBOARD_MIN_DIST = 0.2  # 눈앞(카메라 앞으로)이 이보다 가까운 빌보드는 그리지 않는다(m)
 DECO_WALL_INSET = 0.6  # 벽에 건 장식이 벽면에서 이만큼 앞에 선다(m)
@@ -327,6 +342,7 @@ PEDESTRIAN_FADE_NEAR = 10.0  # 다 걸어 선 뒤 플레이어가 이 거리(m) 
 PEDESTRIAN_YIELD_DIST = 3.0  # 플레이어가 뒤로 이 거리(m) 안에 다가오면 옆으로 비켜 준다
 PEDESTRIAN_YIELD_GAP = 0.9  # 비켜 줄 때 플레이어 줄과 벌려 두는 옆 간격(m): 두 몸 반지름 합 0.67 + 여유
 PEDESTRIAN_YIELD_SPEED = 2.0  # 비켜 주는 옆걸음 속도(m/s)
+PEDESTRIAN_BUMP_STOP_TIME = 0.6  # 행인과 부딪히면 이 시간(초)만 멈춘다 (넘어지지 않고, 게이지도 오르지 않는다)
 
 # ---------------------------------------------------------------- 아이템 / 개찰구
 ITEM_RADIUS = 0.5  # 아이템 충돌 원기둥의 반지름(m)
@@ -342,6 +358,31 @@ SHORTCUT_LANDING_MARGIN = 0.5  # 지름길이 내려놓는 자리: 샛길 끝에
 SHORTCUT_FORWARD_DIST = 13.3  # 옆 통로가 없는 스테이지의 지름길이 앞으로 보내는 거리(m)
 GATE_RADIUS = 0.2  # 닫힌 개찰구 칸의 충돌 반지름(m): 칸 한가운데 선을 따라 뻗은 막대의 굵기
 GATE_FRAMES = 2  # 개찰구 그림 한 장에 나란히 든 상태의 수: 왼쪽이 닫힌 칸, 오른쪽이 열린 칸
+
+# ---------------------------------------------------------------- 판마다 새로 뽑는 배치 (행인·아이템)
+# 켜면 판을 시작할 때마다(다시 하기 포함) 행인과 아이템 자리를 새로 뽑는다.
+# 방해꾼·지형·기둥·개찰구는 배치표(stage_data.py) 그대로다. 끄면 행인·아이템도 배치표 자리다.
+RANDOM_LAYOUT = True
+# None이면 판마다 다른 배치가 나온다. 정수면 (값 + 스테이지 번호)로 뽑아 늘 같은 배치가 나온다
+RANDOM_LAYOUT_SEED: int | None = None
+LAYOUT_TRIES = 80  # 자리 하나를 이만큼 뽑아 보고, 다 안 맞으면 배치표의 원래 자리에 둔다
+LAYOUT_START_GAP = 4.0  # 출발 자리에서 이만큼(m) 안쪽에는 아이템·행인을 놓지 않는다
+LAYOUT_GOAL_GAP = 3.0  # 골인선보다 이만큼(m) 앞까지만 아이템을 놓는다
+LAYOUT_PROP_MARGIN = 0.3  # 기둥·벤치 몸에서 더 벌려 두는 여유(m)
+LAYOUT_DECO_GAP = 1.0  # 가림막·안내판 같은 바닥 장식에서 비워 두는 거리(m)
+LAYOUT_LINE_STEP = 0.25  # 원래 자리에서 새 자리까지 벽을 살필 때 점을 찍는 간격(m)
+LAYOUT_LANE_STEP = 0.5  # 행인이 걷는 줄을 살필 때 점을 찍는 간격(m)
+LAYOUT_ITEM_SCATTER = 10.0  # 아이템을 원래 자리에서 앞뒤로 옮길 수 있는 폭(m)
+LAYOUT_SHORTCUT_SCATTER = 3.0  # 지름길은 내려놓는 자리가 어긋나지 않게 조금만 옮긴다(m)
+LAYOUT_ITEM_WALL_MARGIN = 0.7  # 아이템 한가운데에서 벽·계단·구역 가장자리까지 최소 거리(m)
+LAYOUT_ITEM_OBSTACLE_GAP = 1.5  # 아이템과 방해꾼 사이 최소 거리(m)
+LAYOUT_ITEM_GATE_GAP = 2.0  # 아이템과 개찰구 줄 사이 최소 거리(m)
+LAYOUT_ITEM_SPACING = 3.0  # 아이템끼리 최소 거리(m)
+LAYOUT_LANDING_GAP = 1.5  # 지름길이 내려놓는 자리와 방해꾼 사이 최소 거리(m). 원래 자리가 더 가까우면 그만큼만 요구한다
+LAYOUT_WALKER_SCATTER = 5.0  # 행인이 걷기 시작하는 자리를 원래 자리에서 앞뒤로 옮길 수 있는 폭(m)
+LAYOUT_WALKER_OBSTACLE_GAP = 0.9  # 행인이 걷는 줄과 방해꾼 사이 최소 거리(m)
+LAYOUT_WALKER_GATE_GAP = 1.5  # 행인이 걷는 줄과 개찰구 줄 사이 최소 거리(m)
+LAYOUT_WALKER_SPACING = 1.0  # 행인이 걷기 시작하는 자리끼리 최소 거리(m)
 
 # ---------------------------------------------------------------- 이펙트 / 디버그
 FX_FRAME_PERIOD = 0.12  # 이펙트 시트가 한 칸 넘어가는 시간(초)
