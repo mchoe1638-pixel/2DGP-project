@@ -384,7 +384,7 @@ FPS_LOG_INTERVAL = 1.0  # F7을 켜면 이 간격(초)마다 평균 FPS를 콘�
 
 # ---------------------------------------------------------------- 타이틀
 TITLE_BG_COLOR = (29, 27, 58)  # #1D1B3A
-TITLE_BLINK_PERIOD = 1.0  # "SPACE 키로 시작" 깜박임 주기(초)
+TITLE_BLINK_PERIOD = 1.0  # 고른 메뉴 앞 "▶"의 깜박임 주기(초)
 TITLE_WADDLE_SCALE = 2  # 타이틀에서만 허용되는 확대 배율
 
 # ---------------------------------------------------------------- 골인 / 결과
@@ -418,6 +418,53 @@ SELECT_CARD_INK = TITLE_BG_COLOR
 SELECT_LOCKED_COLOR = (62, 59, 94)  # 잠긴 카드
 SELECT_LOCKED_INK = (160, 158, 188)
 SELECT_HINT_COLOR = (253, 246, 227)
+
+# ---------------------------------------------------------------- 게임 설명 (첫 화면 메뉴)
+# HELP_*는 도움을 청하는 사람의 수치라서, 설명 화면은 GUIDE_*를 쓴다
+GUIDE_HEADLINE_Y = 668  # 글자의 y는 모두 세로 중심(px)
+GUIDE_HEADLINE_SIZE = 44
+GUIDE_TITLE_SIZE = 33  # 목표 한 줄, 단 제목, 칸 이름
+GUIDE_TEXT_SIZE = 22
+GUIDE_FOOTER_Y = 38  # 쪽 번호와 조작 안내
+GUIDE_ACCENT_COLOR = SELECT_ACCENT_COLOR
+GUIDE_TEXT_COLOR = SELECT_HINT_COLOR  # 어두운 바탕 위의 글자
+GUIDE_CARD_COLOR = SELECT_CARD_COLOR
+GUIDE_CARD_INK = TITLE_BG_COLOR
+GUIDE_TIP_COLOR = (176, 84, 24)  # 크림색 칸 위의 '피하는 법'
+# 1쪽: 목표 한 줄, 왼쪽 단은 조작키, 오른쪽 단은 게이지 규칙
+GUIDE_GOAL_Y = 600
+GUIDE_SECTION_Y = 530  # 단 제목
+GUIDE_ROW_TOP_Y = 462  # 첫 줄
+GUIDE_ROW_GAP = 56
+GUIDE_KEYS_LEFT = 80  # 왼쪽 단(키 이름 칸)의 왼쪽 끝
+GUIDE_KEY_W = 150
+GUIDE_KEY_H = 40
+GUIDE_ACTION_LEFT = 255  # 키가 하는 일
+GUIDE_RULES_LEFT = 670  # 오른쪽 단의 왼쪽 끝
+# 2쪽: 아이템 카드를 가로로 나란히
+GUIDE_ITEM_W = 360
+GUIDE_ITEM_GAP = 30
+GUIDE_ITEM_BOTTOM = 130
+GUIDE_ITEM_TOP = 600
+GUIDE_ITEM_SPRITE_Y = 470
+GUIDE_ITEM_SPRITE_SCALE = 2  # 정수 배율이라 흐려지지 않는다
+GUIDE_ITEM_NAME_Y = 320
+GUIDE_ITEM_LINE_Y = 262  # 설명 첫 줄
+GUIDE_ITEM_LINE_GAP = 36
+GUIDE_ITEM_NOTE_Y = 88  # 카드 아래의 공통 안내
+# 3쪽부터: 방해꾼 칸 (가로 GUIDE_COLUMNS개씩, 위에서 아래로)
+GUIDE_COLUMNS = 2
+GUIDE_CELL_W = 620
+GUIDE_CELL_H = 180
+GUIDE_CELL_GAP_X = 10
+GUIDE_CELL_GAP_Y = 8
+GUIDE_GRID_TOP = 630  # 첫 칸의 윗변
+GUIDE_SPRITE_X = 82  # 칸 왼쪽 끝에서 그림 중심까지
+GUIDE_CELL_TEXT_X = 165  # 칸 왼쪽 끝에서 글 왼쪽 끝까지
+GUIDE_NAME_DROP = 32  # 아래 셋은 칸 윗변에서 내려온 거리
+GUIDE_LINE_DROP = 80  # 설명 첫 줄
+GUIDE_LINE_GAP = 32
+GUIDE_TIP_DROP = 150
 
 # ---------------------------------------------------------------- 일시정지 (ESC)
 PAUSE_DIM_ALPHA = 0.6  # 멈춘 장면 위에 덮는 검은 막의 불투명도 (기획서)
