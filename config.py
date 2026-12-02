@@ -424,9 +424,141 @@ DEBUG_OCCLUSION_DOT_PX = 3  # 그 점의 한 변(px)
 FPS_LOG_INTERVAL = 1.0  # F7을 켜면 이 간격(초)마다 평균 FPS를 콘솔에 남긴다
 
 # ---------------------------------------------------------------- 타이틀
-TITLE_BG_COLOR = (29, 27, 58)  # #1D1B3A
-TITLE_BLINK_PERIOD = 1.0  # 고른 메뉴 앞 "▶"의 깜박임 주기(초)
+# 타이틀 화면 "급해역 승강장". 위치는 디자인 좌표(1280×720, 왼쪽 위가 원점)이고
+# 상자는 (x, y, w, h) = 왼쪽 위 모서리와 크기다. gfx.tl_rect / gfx.tl_center가 바꾼다.
+TITLE_COLORS = {
+    "bg": (29, 27, 58),
+    "shadow": (13, 9, 34),  # 테두리·그림자
+    "ceiling": (21, 18, 43),  # 천장, 바닥
+    "wall": (33, 29, 68),
+    "grout": (42, 37, 82),  # 벽 줄눈, 전동차 안 승객
+    "cream": (255, 255, 220),
+    "yellow": (255, 216, 62),
+    "amber": (255, 170, 61),
+    "orange": (255, 109, 63),
+    "blue": (111, 205, 255),  # 땀방울
+    "muted": (185, 179, 218),  # 조작 안내
+    "dim": (143, 136, 184),  # 만든 사람 표기
+    "ink": (26, 20, 48),  # 밝은 판 위의 글자
+    "train": (58, 74, 134),
+    "window": (255, 229, 140),
+    "label": (90, 82, 128),  # 역 이름 영문, WC 표지판을 매단 줄
+    "rust": (194, 64, 26),  # "화장실 ▶", PRESS SPACE의 그림자 글자
+    "stripe": (201, 154, 26),  # 안전선 노란 칸 사이의 띠
+    "door": (42, 53, 102),
+    "seam": (27, 23, 53),  # 바닥 이음매
+}
+TITLE_BG_COLOR = TITLE_COLORS["bg"]  # #1D1B3A (설명·선택·결과 화면도 쓴다)
 TITLE_WADDLE_SCALE = 2  # 타이틀에서만 허용되는 확대 배율
+TITLE_BORDER = 4  # 테두리: shadow 색 상자를 칠하고 안쪽을 이만큼 들여 칠한다
+TITLE_SHADOW = 6  # 그림자: 같은 크기의 shadow 색 상자를 (+6, +6)에 먼저 칠한다
+TITLE_WIDE_SPACING = 3  # 넓은 자간(px): "GEUPHAE STN.", "BLADDER GAUGE"
+
+# 시간(초). 움직임은 모두 두 값을 번갈아 하는 계단식이고, 주기의 앞 절반이 첫 값이다
+TITLE_BLINK_CURSOR = 0.7  # 고른 메뉴 앞 "▶"의 깜박임 주기
+TITLE_BLINK_PRESS = 1.1  # PRESS SPACE 깜박임 주기
+TITLE_BLINK_GAUGE = 1.0  # 게이지 옆 "87%" 깜박임 주기
+TITLE_BOB_PERIOD = 0.5  # 김급해가 0 ↔ TITLE_BOB_PX만큼 위로 오르내리는 주기
+TITLE_BOB_PX = 6
+TITLE_SHAKE_PERIOD = 0.25  # 좌우 -TITLE_SHAKE_PX ↔ +TITLE_SHAKE_PX 떨림 주기
+TITLE_SHAKE_PX = 2
+TITLE_DRIP = ((944, 250, 1.1, 0.0), (1186, 236, 1.3, 0.4))  # x, y, 주기, 지연
+TITLE_DROP_FALL = 46  # 땀방울이 한 주기 동안 떨어지는 거리(px). 그동안 불투명도 255 → 0
+TITLE_FLICKER_PERIOD = 3.2  # 형광등 하나가 깜박이는 주기
+TITLE_FLICKER_DIM = 0.2  # 그 주기의 끝에서 어두워져 있는 시간
+TITLE_FLICKER_ALPHA = 60  # 어두워졌을 때의 불투명도 (0~255)
+TITLE_FLICKER_LIGHT = 2  # 깜박이는 형광등의 번호 (TITLE_LIGHT_XS에서 x = 790)
+TITLE_ARROW_PERIOD = 0.8  # WC 표지판 "▶"가 0 ↔ TITLE_ARROW_SHIFT만큼 오른쪽으로
+TITLE_ARROW_SHIFT = 6
+TITLE_GAUGE = 87  # 타이틀 게이지 값 (게임과 같은 단계별 색 규칙)
+TITLE_SCANLINES = True  # 화면 전체 주사선 효과
+
+# 천장·벽·바닥
+TITLE_CEILING = (0, 0, 1280, 64)
+TITLE_CEILING_EDGE = (0, 64, 1280, 4)
+TITLE_LIGHT_XS = (150, 470, 790, 1110)  # 형광등 상자의 왼쪽 x
+TITLE_LIGHT_Y = 22
+TITLE_LIGHT_SIZE = (150, 12)
+TITLE_GLOW_SIZE = (190, 40)  # 형광등과 가운데가 같은 빛무리
+TITLE_GLOW_ALPHA = 40
+TITLE_WALL = (0, 68, 1280, 492)
+TITLE_GROUT_STEP = 48  # 벽 타일 줄눈 간격(px, 가로·세로)
+TITLE_GROUT_PX = 3
+TITLE_WALL_BANDS = ((0, 452, 1280, 20, "orange"), (0, 472, 1280, 6, "yellow"))
+TITLE_FLOOR = (0, 560, 1280, 160)
+TITLE_SEAM_STEP = 96  # 바닥 세로 이음매 간격(px)
+TITLE_SEAM_PX = 3
+TITLE_SAFETY_LINE = (0, 556, 1280, 14)
+TITLE_SAFETY_STRIPE = (28, 4)  # 노란 칸 28 px + 띠 4 px가 되풀이된다
+
+# 역 이름판과 WC 표지판
+TITLE_STATION_BOARD = (56, 96, 300, 96)
+TITLE_STATION_ROWS = (128, 156, 175)  # 세 줄의 세로 가운데 y
+TITLE_STATION_BADGE = 30  # "급" 동그라미의 지름 (가로 띠로 근사)
+TITLE_STATION_GAP = 8  # 동그라미와 "급해역" 사이
+TITLE_STATION_PAD = 12  # 셋째 줄 양 끝의 판 안쪽 여백
+TITLE_STATION_SIZES = (18, 34, 13, 14)  # "급", "급해역", 영문, 셋째 줄
+TITLE_WC_CORDS = ((1046, 64, 4, 40), (1194, 64, 4, 40))
+TITLE_WC_BOARD = (1016, 104, 212, 58)
+TITLE_WC_GAP = 12  # "WC", "▶", "120m" 사이
+TITLE_WC_SIZES = (34, 30, 15)
+
+# 왼쪽 전동차
+TITLE_TRAIN_BODY = (-40, 250, 340, 300)
+TITLE_TRAIN_BAND = (-40, 470, 344, 16)
+TITLE_TRAIN_WINDOWS = ((14, 286, 96, 96), (136, 286, 96, 96))
+TITLE_WINDOW_ALPHA = 215
+TITLE_PASSENGERS = ((30, 318, 22, 64), (168, 326, 22, 56))
+TITLE_TRAIN_DOOR = (254, 286, 30, 180)
+
+# 로고·부제·메뉴
+TITLE_LOGO_CENTER = (640, 218)  # 원본 크기 그대로 그린다
+TITLE_LOGO_SHADOW = (6, 6)  # 어둡게 물들인 같은 로고를 이만큼 오른쪽 아래에 먼저
+TITLE_SUBTITLE_Y = 352  # 부제 상자의 세로 가운데
+TITLE_SUBTITLE_SIZE = 22
+TITLE_SUBTITLE_PAD = (16, 6)  # 글자 둘레 여백 (좌우, 위아래)
+TITLE_SUBTITLE_BORDER = 3
+TITLE_SUBTITLE_SHADOW = 4
+TITLE_MENU_BOX = (480, 404, 320, 112)
+TITLE_MENU_SHADOW = 8
+TITLE_MENU_ROW_GAP = 50
+TITLE_MENU_SIZES = (28, 26)  # 고른 줄(굵게), 나머지 줄
+TITLE_MENU_INDENT = 40  # 고르지 않은 줄은 "▶" 자리만큼 들여 쓴다
+
+# 김급해와 말풍선
+TITLE_WADDLE_FEET = (1067, 594)  # 발 가운데
+TITLE_GROUND_SHADOW = (966, 584, 200, 20)
+TITLE_GROUND_ALPHA = 180
+TITLE_ELLIPSE_ROW_PX = 2  # 타원(땅 그림자, 동그라미)을 이 높이의 가로 띠로 근사
+# 땀방울 모양: 방울 왼쪽 위에서 잰 (dx, dy, w, h) 네모들, 전체 10×16
+TITLE_DROP_SHAPE = ((4, 0, 2, 4), (2, 4, 6, 4), (0, 8, 10, 6), (2, 14, 6, 2))
+TITLE_BUBBLE_POS = (716, 240)
+TITLE_BUBBLE_SIZE = 20
+TITLE_BUBBLE_PAD = (14, 8)
+TITLE_BUBBLE_SHADOW = 4
+TITLE_BUBBLE_TAIL = 8  # 꼬리 = 이 크기 네모 두 개를 얼굴 쪽으로 계단처럼
+
+# 아래쪽 HUD. 글자 위치의 y는 글자 줄의 위쪽 끝이다
+TITLE_GAUGE_POS = (40, 624)  # "BLADDER GAUGE" 글자 줄의 왼쪽 위
+TITLE_GAUGE_LABEL_SIZE = 15
+TITLE_GAUGE_LABEL_GAP = 6  # 글자 줄 아래에서 게이지 틀까지
+TITLE_GAUGE_PERCENT_SIZE = 22
+TITLE_GAUGE_PERCENT_GAP = 12  # 게이지 틀 오른쪽 끝에서 "87%"까지
+TITLE_PRESS_Y = 600
+TITLE_PRESS_SIZE = 30
+TITLE_PRESS_SHADOW = (4, 4)
+TITLE_HINT_Y = 650
+TITLE_HINT_SIZE = 17
+TITLE_BEST_Y = 630
+TITLE_BEST_SIZE = 18
+TITLE_CREDIT_Y = 676
+TITLE_CREDIT_SIZE = 14
+TITLE_MARGIN = 40  # BEST·만든 사람 표기의 오른쪽 여백
+TITLE_SCANLINE_STEP = 4
+TITLE_SCANLINE_PX = 2
+TITLE_SCANLINE_ALPHA = 36
+TITLE_SCANLINE_COLOR = (0, 0, 0)
+TEXT_CACHE_LIMIT = 128  # text.draw_still이 만들어 두는 글자 그림 수의 상한
 
 # ---------------------------------------------------------------- 골인 / 결과
 GOAL_RESULT_DELAY = 1.5  # 골인한 뒤 결과 화면이 뜨기까지(초). 그동안 문이 열려 있다

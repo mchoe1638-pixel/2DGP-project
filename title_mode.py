@@ -1,7 +1,8 @@
-"""타이틀 화면: 로고, 배를 움켜쥐고 걷는 김급해, '시작'과 '게임 설명' 메뉴.
+"""타이틀 화면 "급해역 승강장": 로고, 덜덜 떠는 김급해, '시작'과 '게임 설명' 메뉴.
 
 ↑↓ 고르기, SPACE 결정 (시작 → 스테이지 선택, 게임 설명 → 설명 화면),
-ESC / 창 닫기 → 종료.
+ESC / 창 닫기 → 종료. 배경은 title_scene, 로고·김급해는 title_figures,
+아래쪽 HUD와 주사선은 title_hud가 그리고, 여기서는 메뉴 창만 그린다.
 """
 
 from pico2d import (
@@ -19,49 +20,40 @@ from pico2d import (
 
 import config
 import game_framework
-import gfx
 import help_mode  # 순환 import지만 서로를 호출 시점에 모듈 속성으로만 쓰므로 안전하다
-import resource
 import stage_select_mode  # 순환 import지만 서로를 호출 시점에 모듈 속성으로만 쓰므로 안전하다
 import text
-from util import clamp
-
-CENTER_X = config.SCREEN_W // 2
-LOGO_POS = (CENTER_X, 440)
-WADDLE_POS = (1030, 270)
+import title_paint as paint
+from title_figures import TitleFigures
+from title_hud import TitleHud
+from title_paint import COLORS
+from title_scene import TitleScene
+from util import clamp, snap
 
 MENU_LABELS = ("시작", "게임 설명")
-MENU_TOP_Y = 270  # 첫 항목의 세로 중심
-MENU_GAP = 60
-MENU_SIZE = 33
-MENU_COLOR = (253, 246, 227)
-MENU_SELECTED_COLOR = (255, 224, 102)
 CURSOR_TEXT = "▶"
-CURSOR_GAP = 16  # "▶"와 고른 항목 글자 사이
 
-HINT_TEXT = "↑↓ 고르기 · SPACE 결정 · ESC 종료"
-HINT_Y = 120
-HINT_SIZE = 22
-
-logo: resource.Sprite  # init()에서 채운다
-waddle: resource.Sprite
+scene: TitleScene  # init()에서 채운다
+figures: TitleFigures
+bottom_hud: TitleHud
 selected = 0  # 고른 메뉴 번호 (MENU_LABELS의 순서)
-elapsed = 0.0
-waddle_frame = 0.0
+elapsed = 0.0  # 타이틀에 들어온 뒤 흐른 시간(초). 모든 깜박임·움직임의 기준
+menu_left = 0  # 메뉴 줄 묶음의 왼쪽 x (디자인 좌표). "▶"가 이 자리에 온다
 
 
 def blink_visible(t: float, period: float) -> bool:
     """깜박임 주기의 앞 절반 동안만 보인다."""
-    return t % period < period / 2
+    return paint.alternate(t, period, True, False)
 
 
 def init() -> None:
-    global logo, waddle, selected, elapsed, waddle_frame
-    logo = resource.get_sprite("title_logo")
-    waddle = resource.get_sprite("player_strain_waddle")
+    global scene, figures, bottom_hud, selected, elapsed, menu_left
+    scene = TitleScene()
+    figures = TitleFigures()
+    bottom_hud = TitleHud()
     selected = 0
     elapsed = 0.0
-    waddle_frame = 0.0
+    menu_left = _menu_left()
 
 
 def finish() -> None:
@@ -109,50 +101,52 @@ def handle_events() -> None:
 
 
 def update() -> None:
-    global elapsed, waddle_frame
+    global elapsed
     dt = game_framework.frame_time
     elapsed += dt
-    waddle_frame = waddle.next_frame(waddle_frame, dt)
+    figures.update(dt)
 
 
 def draw() -> None:
+    """뒤에서 앞으로: 승강장 → 로고·부제 → 메뉴 창 → 김급해·말풍선 → HUD → 주사선."""
     clear_canvas()
-    gfx.fill_screen(config.TITLE_BG_COLOR)
-    logo.draw(*LOGO_POS)
-    waddle.draw(*WADDLE_POS, frame=waddle_frame, scale=config.TITLE_WADDLE_SCALE)
-    for index, label in enumerate(MENU_LABELS):
-        _draw_menu_item(index, label)
-    text.draw(
-        HINT_TEXT,
-        CENTER_X,
-        HINT_Y,
-        size=HINT_SIZE,
-        color=MENU_COLOR,
-        align="center",
-    )
+    scene.draw(elapsed)
+    figures.draw_logo()
+    _draw_menu()
+    figures.draw_character(elapsed)
+    bottom_hud.draw(elapsed)
+    bottom_hud.draw_scanlines()
     update_canvas()
 
 
-def _draw_menu_item(index: int, label: str) -> None:
-    """메뉴 한 줄. 고른 항목은 강조색 굵은 글씨이고, 앞의 "▶"가 깜박인다."""
-    y = MENU_TOP_Y - index * MENU_GAP
-    is_selected = index == selected
-    text.draw(
-        label,
-        CENTER_X,
-        y,
-        size=MENU_SIZE,
-        color=MENU_SELECTED_COLOR if is_selected else MENU_COLOR,
-        bold=is_selected,
-        align="center",
-    )
-    if is_selected and blink_visible(elapsed, config.TITLE_BLINK_PERIOD):
-        half_width = text.measure(label, MENU_SIZE, bold=True) // 2
-        text.draw(
-            CURSOR_TEXT,
-            CENTER_X - half_width - CURSOR_GAP,
-            y,
-            size=MENU_SIZE,
-            color=MENU_SELECTED_COLOR,
-            align="right",
-        )
+def _menu_left() -> int:
+    """메뉴 줄 묶음("▶" 자리 + 가장 긴 이름)을 창 가운데에 둘 때의 왼쪽 x."""
+    x, _, w, _ = config.TITLE_MENU_BOX
+    size = config.TITLE_MENU_SIZES[0]
+    widest = max(text.measure(label, size, bold=True) for label in MENU_LABELS)
+    return snap(x + (w - config.TITLE_MENU_INDENT - widest) / 2)
+
+
+def _draw_menu() -> None:
+    """픽셀 테두리 창(그림자 → shadow → cream → 안쪽 bg)과 위에서부터 메뉴 줄."""
+    box = config.TITLE_MENU_BOX
+    paint.framed(box, COLORS["cream"], shadow=config.TITLE_MENU_SHADOW)
+    paint.fill(paint.inset(box, 2 * config.TITLE_BORDER), COLORS["bg"])
+    _, y, _, h = box
+    gap = config.TITLE_MENU_ROW_GAP
+    first = y + h / 2 - gap * (len(MENU_LABELS) - 1) / 2
+    for index, label in enumerate(MENU_LABELS):
+        _draw_menu_item(index, label, first + index * gap)
+
+
+def _draw_menu_item(index: int, label: str, center_y: float) -> None:
+    """고른 줄은 "▶" + 굵은 노란 이름이고 "▶"만 깜박인다. 나머지는 "▶" 자리만큼 들인다."""
+    name_x = menu_left + config.TITLE_MENU_INDENT
+    selected_size, other_size = config.TITLE_MENU_SIZES
+    if index != selected:
+        paint.label(label, name_x, center_y, other_size, COLORS["cream"])
+        return
+    yellow = COLORS["yellow"]
+    if blink_visible(elapsed, config.TITLE_BLINK_CURSOR):
+        paint.label(CURSOR_TEXT, menu_left, center_y, selected_size, yellow, True)
+    paint.label(label, name_x, center_y, selected_size, yellow, bold=True)
