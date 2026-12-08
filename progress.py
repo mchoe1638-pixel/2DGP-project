@@ -11,13 +11,17 @@ import json
 import logging
 import math
 import os
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import stage_data
 
-SAVE_PATH = Path(__file__).resolve().parent / "save.json"
+if getattr(sys, "frozen", False):   # exe로 실행 중이면
+    SAVE_PATH = Path(sys.executable).resolve().parent / "save.json"
+else:                                # python main.py로 실행 중이면
+    SAVE_PATH = Path(__file__).resolve().parent / "save.json"
 FIRST_STAGE = 1
 
 _log = logging.getLogger(__name__)
